@@ -1,7 +1,7 @@
 # Known-good transitive closure from the production Python 3.14 environment.
 # Keep this file exact so compiling on Python 3.12 and 3.14 resolves the same
 # package versions; requirements.txt additionally pins artifact hashes.
-certifi==2026.4.22
+certifi==2026.10.18
 cffi==2.0.0
 charset-normalizer==3.4.7
 cryptography==50.0.0

@@ -6,17 +6,20 @@
 коммитов не было. `pip-audit` и проверка релизов Node идут после него и в
 этих прогонах не запускались; локально оба тоже красные.
 
-- [~] `npm audit`: `body-parser` 2.3.0 (high, GHSA-27r3-jxmh-p828, через
+- [x] `npm audit`: `body-parser` 2.3.0 (high, GHSA-27r3-jxmh-p828, через
   `express`), `fast-uri` 3.1.8 (moderate, через `ajv`), `qs` 6.16.0
   (moderate). Все исправлены в пределах диапазонов зависимостей: `npm update
-  <пакет> --package-lock-only` закреплённым npm, SBOM пересоздать.
-- [~] `pip-audit` по `requirements.txt`: `pypdf` 6.19.0 (исправлено к
+  <пакет> --package-lock-only` закреплённым npm, SBOM пересоздать. Локально
+  `npm audit` чист, `verify` зелёный; выкатка — в `docs/WORKLOG.md`.
+- [x] `pip-audit` по `requirements.txt`: `pypdf` 6.19.0 (исправлено к
   6.21.4), `certifi` 2026.4.22 (к 2026.10.18), `Pillow` 12.3.0 (к 13.0.0 —
   новая major-версия). Поднять пины в `requirements.in` и
   `requirements.constraints.txt`, пересоздать lock на Python 3.12 по
   `docs/SUPPLY_CHAIN.md`, SBOM; golden-набор на 3.12 здесь, на 3.14 — при
   деплое. Если Pillow 13 ломает штамп или проверку подписи — остановиться и
-  доложить владельцу. `requirements-dev.txt` чист.
+  доложить владельцу. `requirements-dev.txt` чист. Локально на 3.12
+  `pip-audit` по обоим lock чист, golden-набор и `verify` зелёные; выкатка —
+  в `docs/WORKLOG.md`.
 - [ ] Node: вышли security-релизы 24.22.1 (20.10) и 24.22.3 (10.11) новее
   пина 24.21.0. Еженедельный прогон останется красным, пока Node на сервере
   не обновит Watson или владелец; затем поднять пин
