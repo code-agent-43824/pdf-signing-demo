@@ -49,16 +49,26 @@ def lowest_text_row(image):
                 return y
     return None
 
+# Every case uses the project's stamp fonts (public/assets/fonts/stamp): the
+# DejaVu fonts of DEFAULT_CONFIG are system fonts the server does not have.
+def project_config(**appearance):
+    config = m['deep_merge'](
+        m['DEFAULT_CONFIG'],
+        json.loads(Path('config/stamp-config.json').read_text()),
+    )
+    config['appearance'].update(appearance)
+    return config
+
 result = {}
-crowded = m['deep_merge'](m['DEFAULT_CONFIG'], {'appearance': {'imageScale': 8}})
+crowded = project_config(imageScale=8)
 crowded['appearance']['layout']['valueLineHeight'] = 1200
 for row in crowded['content']['rows']:
     row['value'] = 'W' * 1024
     row['maxLines'] = 20
     row['breakAnywhere'] = True
 for name, config in (
-    ('project', m['deep_merge'](m['DEFAULT_CONFIG'], json.loads(Path('config/stamp-config.json').read_text()))),
-    ('roomy', m['DEFAULT_CONFIG']),
+    ('project', project_config()),
+    ('roomy', project_config(height=120)),
     ('crowded', crowded),
 ):
     config['appearance']['textColor'] = '#0D4DC5'
