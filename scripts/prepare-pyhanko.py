@@ -29,6 +29,10 @@ BACKGROUND_LAYOUT = layout.SimpleBoxLayoutRule(
     margins=layout.Margins(left=0, right=0, top=0, bottom=0),
     inner_content_scaling=layout.InnerScaling.NO_SCALING,
 )
+# The largest rendered stamp side the API accepts (MAX_STAMP_SIDE in
+# src/http/validation.js; test/stamp-configuration.test.js keeps them equal).
+# A stamp grown to fit its text stays within it.
+MAX_RENDERED_STAMP_SIDE = 4096
 SUPPORTED_SUBFILTERS = {
     'PADES': fields.SigSeedSubFilter.PADES,
 }
@@ -317,9 +321,83 @@ def resolve_font_path(font_path):
     return str(candidate)
 
 
+def load_stamp_fonts(appearance):
+    fonts = appearance['fonts']
+    return {
+        role: ImageFont.truetype(resolve_font_path(fonts[role]['path']), int(fonts[role]['size']))
+        for role in ('title', 'label', 'value')
+    }
+
+
+def layout_stamp_text(draw, appearance, metadata, fonts, width):
+    """Return the stamp text as (position, text, font) in image pixels."""
+    layout_cfg = appearance['layout']
+    content_left = int(layout_cfg['contentLeft'])
+    content_right = width - int(layout_cfg['contentRight'])
+    max_width = max(content_right - content_left, 40)
+    y = int(layout_cfg['startY'])
+    items = []
+
+    for line in metadata['title_lines']:
+        if line:
+            items.append(((content_left, y), line, fonts['title']))
+        y += int(layout_cfg['titleLineHeight'])
+
+    y += int(layout_cfg['afterTitleGap'])
+
+    for row in metadata['rows']:
+        label_text = f'{row["label"]}:' if row['label'] else ''
+        if label_text:
+            items.append(((content_left, y), label_text, fonts['label']))
+        y += int(layout_cfg['rowLabelGap'])
+        lines = wrap_text_lines(
+            draw,
+            row['value'],
+            fonts['value'],
+            max_width,
+            max_lines=row['maxLines'],
+            break_anywhere=row['breakAnywhere'],
+        )
+        if not lines:
+            lines = ['']
+        for idx, line in enumerate(lines):
+            items.append(((content_left, y - 2), line, fonts['value']))
+            if idx < len(lines) - 1:
+                y += int(layout_cfg['valueLineHeight'])
+        y += int(layout_cfg['rowExtraGap'])
+
+    return items
+
+
+def fit_stamp_height(config, metadata):
+    """Grow appearance.height so that the lowest text line stays inside the stamp.
+
+    A wrapped value (the certificate ID always takes two lines) adds lines the
+    configured height may not allow for. The gap below the text is the gap
+    above it, so a grown stamp keeps its proportions; the height never shrinks
+    and never passes MAX_RENDERED_STAMP_SIDE.
+    """
+    appearance = config['appearance']
+    scale = int(appearance.get('imageScale', 4))
+    draw = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    fonts = load_stamp_fonts(appearance)
+    boxes = [
+        draw.textbbox(position, line, font=font)
+        for position, line, font in layout_stamp_text(
+            draw, appearance, metadata, fonts, int(appearance['width']) * scale
+        )
+        if line
+    ]
+    if not boxes:
+        return
+    top = max(min(box[1] for box in boxes), 0)
+    bottom = max(box[3] for box in boxes)
+    required_height = min(-(-(bottom + top) // scale), MAX_RENDERED_STAMP_SIDE // scale)
+    appearance['height'] = max(int(appearance['height']), required_height)
+
+
 def render_stamp_image(config, metadata):
     appearance = config['appearance']
-    layout_cfg = appearance['layout']
     separator_cfg = appearance.get('separator', {})
 
     width = int(appearance['width']) * int(appearance.get('imageScale', 4))
@@ -344,51 +422,9 @@ def render_stamp_image(config, metadata):
             width=int(separator_cfg.get('width', 1)),
         )
 
-    title_font = ImageFont.truetype(
-        resolve_font_path(appearance['fonts']['title']['path']),
-        int(appearance['fonts']['title']['size']),
-    )
-    label_font = ImageFont.truetype(
-        resolve_font_path(appearance['fonts']['label']['path']),
-        int(appearance['fonts']['label']['size']),
-    )
-    value_font = ImageFont.truetype(
-        resolve_font_path(appearance['fonts']['value']['path']),
-        int(appearance['fonts']['value']['size']),
-    )
-
-    content_left = int(layout_cfg['contentLeft'])
-    content_right = width - int(layout_cfg['contentRight'])
-    max_width = max(content_right - content_left, 40)
-    y = int(layout_cfg['startY'])
-
-    for line in metadata['title_lines']:
-        if line:
-            draw.text((content_left, y), line, font=title_font, fill=appearance['textColor'])
-        y += int(layout_cfg['titleLineHeight'])
-
-    y += int(layout_cfg['afterTitleGap'])
-
-    for row in metadata['rows']:
-        label_text = f'{row["label"]}:' if row['label'] else ''
-        if label_text:
-            draw.text((content_left, y), label_text, font=label_font, fill=appearance['textColor'])
-        y += int(layout_cfg['rowLabelGap'])
-        lines = wrap_text_lines(
-            draw,
-            row['value'],
-            value_font,
-            max_width,
-            max_lines=row['maxLines'],
-            break_anywhere=row['breakAnywhere'],
-        )
-        if not lines:
-            lines = ['']
-        for idx, line in enumerate(lines):
-            draw.text((content_left, y - 2), line, font=value_font, fill=appearance['textColor'])
-            if idx < len(lines) - 1:
-                y += int(layout_cfg['valueLineHeight'])
-        y += int(layout_cfg['rowExtraGap'])
+    fonts = load_stamp_fonts(appearance)
+    for position, line, font in layout_stamp_text(draw, appearance, metadata, fonts, width):
+        draw.text(position, line, font=font, fill=appearance['textColor'])
 
     return image
 
@@ -653,6 +689,7 @@ def main():
 
     config = load_config()
     metadata = build_rendered_metadata(config, signer)
+    fit_stamp_height(config, metadata)
 
     with input_path.open('rb') as inf:
         writer = IncrementalPdfFileWriter(inf)

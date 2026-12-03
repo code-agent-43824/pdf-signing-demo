@@ -6,7 +6,10 @@ const MAX_CMS_BYTES = 128 * 1024;
 const MAX_CERTIFICATE_BYTES = 64 * 1024;
 const MAX_PDF_PAGES = 200;
 const MAX_PAGE_DIMENSION = 14400;
-const MAX_STAMP_PIXELS = 4096 * 4096;
+// scripts/prepare-pyhanko.py caps a stamp that grows to fit its text at the
+// same side (MAX_RENDERED_STAMP_SIDE; test/stamp-configuration.test.js).
+const MAX_STAMP_SIDE = 4096;
+const MAX_STAMP_PIXELS = MAX_STAMP_SIDE * MAX_STAMP_SIDE;
 const MAX_BASE64_PDF_LENGTH = 14 * 1024 * 1024;
 const MAX_BASE64_CMS_LENGTH = 256 * 1024;
 const MAX_BASE64_CERTIFICATE_LENGTH = 128 * 1024;
@@ -486,8 +489,8 @@ function validateStampConfig(config) {
   const renderedWidth = width * imageScale;
   const renderedHeight = height * imageScale;
   if (
-    renderedWidth > 4096
-    || renderedHeight > 4096
+    renderedWidth > MAX_STAMP_SIDE
+    || renderedHeight > MAX_STAMP_SIDE
     || renderedWidth * renderedHeight > MAX_STAMP_PIXELS
   ) {
     throw new HttpError(400, 'STAMP_TOO_LARGE', 'Некорректная конфигурация штампа.', {

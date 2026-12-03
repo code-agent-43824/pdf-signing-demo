@@ -25,6 +25,86 @@ test('default stamp has no invented signing reason and renders certificate expir
   assert.equal(result.raw, '2027-09-28T16:36:05+03:00');
 });
 
+test('stamp grows so that a wrapped certificate ID does not push the last row off the stamp', () => {
+  // A certificate ID is the 64-character SHA-256 and always wraps to two
+  // lines. The lowest text pixel must stay clear of the border, the height
+  // grows only as needed, and a stamp that fits keeps its configured height.
+  const script = `
+import json, runpy
+from pathlib import Path
+m = runpy.run_path('scripts/prepare-pyhanko.py')
+signer = {
+    'subjectName': 'CN=Иванов Иван Иванович',
+    'issuerName': 'CN=Тестовый УЦ',
+    'thumbprint': 'A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90',
+    'validToDate': '2027-01-01T00:00:00Z',
+}
+text_color = (0x0D, 0x4D, 0xC5)
+
+def lowest_text_row(image):
+    pixels = image.convert('RGB').load()
+    for y in range(image.height - 1, -1, -1):
+        for x in range(image.width):
+            if sum(abs(a - b) for a, b in zip(pixels[x, y], text_color)) < 60:
+                return y
+    return None
+
+result = {}
+crowded = m['deep_merge'](m['DEFAULT_CONFIG'], {'appearance': {'imageScale': 8}})
+crowded['appearance']['layout']['valueLineHeight'] = 1200
+for row in crowded['content']['rows']:
+    row['value'] = 'W' * 1024
+    row['maxLines'] = 20
+    row['breakAnywhere'] = True
+for name, config in (
+    ('project', m['deep_merge'](m['DEFAULT_CONFIG'], json.loads(Path('config/stamp-config.json').read_text()))),
+    ('roomy', m['DEFAULT_CONFIG']),
+    ('crowded', crowded),
+):
+    config['appearance']['textColor'] = '#0D4DC5'
+    metadata = m['build_rendered_metadata'](config, signer)
+    configured = config['appearance']['height']
+    m['fit_stamp_height'](config, metadata)
+    if name == 'crowded':
+        result[name] = {'fitted': config['appearance']['height'], 'scale': 8, 'maxSide': m['MAX_RENDERED_STAMP_SIDE']}
+        continue
+    image = m['render_stamp_image'](config, metadata)
+    result[name] = {
+        'configured': configured,
+        'fitted': config['appearance']['height'],
+        'imageHeight': image.height,
+        'lowestTextRow': lowest_text_row(image),
+        'scale': config['appearance']['imageScale'],
+        'border': config['appearance']['borderWidth'],
+    }
+print(json.dumps(result))
+`;
+  const result = JSON.parse(
+    execFileSync('python3', ['-c', script], {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+    }),
+  );
+  const { crowded, project, roomy } = result;
+  assert.ok(project.fitted > project.configured, JSON.stringify(project));
+  assert.equal(project.imageHeight, project.fitted * project.scale);
+  assert.ok(project.lowestTextRow !== null);
+  assert.ok(
+    project.lowestTextRow < project.imageHeight - project.border - 2 * project.scale,
+    JSON.stringify(project),
+  );
+  assert.equal(roomy.fitted, roomy.configured);
+  assert.ok(roomy.lowestTextRow < roomy.imageHeight - roomy.border - 2 * roomy.scale);
+
+  // Growth never passes the rendered side the API accepts for a configured stamp.
+  const validation = fs.readFileSync(
+    path.resolve(__dirname, '..', 'src', 'http', 'validation.js'),
+    'utf8',
+  );
+  assert.equal(Number(validation.match(/^const MAX_STAMP_SIDE = (\d+);$/m)?.[1]), crowded.maxSide);
+  assert.equal(crowded.fitted, Math.floor(crowded.maxSide / crowded.scale));
+});
+
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     fs.rmSync(directory, { recursive: true, force: true });
