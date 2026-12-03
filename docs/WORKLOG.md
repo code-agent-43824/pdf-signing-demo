@@ -35,6 +35,15 @@
   выводом npm 12.2.3. Тесты закрепляют отсутствие `packageManager`, версии
   npm в SBOM и npm@ в CI. На Node 26.14.0 с npm 11.21.3: `npm ci` не меняет
   lock, `npm run verify` зелёный (102/102).
+- Выкатка (`a540d12`). CI/deploy `47129497915`: CI — Node 26.14.0, все
+  гейты зелёные (102/102, SBOM совпал). На сервере деплой напечатал
+  `node v26.14.0, npm 11.21.3` — npm из комплекта Node найден; 102/102 тестов,
+  `npm audit` — 0, `pip check` чист, canary `valid/not_checked/not_checked`,
+  pyHanko `intact/valid/trusted`, `deployed a540d12…`, отката нет. Снаружи
+  `health/ready` — 200, `health/metrics` — 404, UI и соседний сайт — 200;
+  1 из 12 запросов вернул `000`.
+- Дальше: копию `/home/openclaw/runtime/npm-10.9.8` на сервере может убрать
+  Watson — проект на неё больше не ссылается.
 
 ## 2026-12-03 — Node без пина
 
