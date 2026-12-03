@@ -21,6 +21,18 @@ push.
    сервера гоняет `scripts/verify-release.sh`. Лог CI (какая Node
    поставилась) и деплоя, `health/ready`, `health/metrics`, соседний сайт.
 
+**Сделано.**
+
+- Шаг 2. Удалены `.node-version`, `engines` (и в корне lock),
+  `scripts/check-node-runtime.js`, `scripts/check-node-security-releases.js`
+  с шагом CI и `test/node-runtime.test.js`. CI ставит `node-version:
+  latest`; деплой вместо гейта печатает `node <версия>` до preflight.
+  `test/deployment-pipeline.test.js` и `test/supply-chain.test.js`
+  закрепляют отсутствие пина. `docs/SUPPLY_CHAIN.md`, `README.md`,
+  `CLAUDE.md` (settled decision) переписаны. На Node 26.14.0 и npm 10.9.8:
+  `npm run verify` зелёный (102/102), SBOM не изменился, `bash -n` скрипта
+  деплоя чист.
+
 ## 2026-12-03 — переход на Node 26 LTS
 
 **Решение владельца.** Перейти на Node 26 вместо обновления 24.x; Watson

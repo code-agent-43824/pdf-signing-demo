@@ -26,10 +26,9 @@ function lockedPythonPackages(lockFile = 'requirements.txt') {
 test('runtime dependency trees are minimal and fully locked', () => {
   const packageJson = readJson('package.json');
   assert.deepEqual(Object.keys(packageJson.dependencies).sort(), ['ajv', 'express', 'pdf-lib']);
-  const nodePin = fs.readFileSync(path.join(root, '.node-version'), 'utf8').trim();
-  assert.equal(nodePin, '24.21.0');
-  // scripts/check-node-runtime.js enforces this range on the server at deploy.
-  assert.equal(packageJson.engines.node, `>=${nodePin} <${Number(nodePin.split('.')[0]) + 1}`);
+  // No Node pin: by the owner's decision the project follows the newest Node.
+  assert.equal(fs.existsSync(path.join(root, '.node-version')), false);
+  assert.equal(packageJson.engines, undefined);
 
   const packageLock = readJson('package-lock.json');
   for (const removed of [

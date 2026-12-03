@@ -37,21 +37,18 @@ test('production deployment keeps required safety gates', () => {
       `group: pdf-signing-\\$\\{\\{ \\(${checkRun}\\) && github\\.event_name \\|\\| github\\.ref \\}\\}`,
     ),
   );
-  // Only those runs check the Node pin against Node security releases.
-  assert.match(
-    workflow,
-    new RegExp(
-      `\\n {8}if: ${checkRun}\\n {8}run: node scripts/check-node-security-releases\\.js\\n`,
-    ),
-  );
+  // No Node pin: CI follows the newest Node release.
+  assert.match(workflow, /^ {10}node-version: latest$/m);
+  assert.doesNotMatch(workflow, /node-version-file|check-node-/);
   assert.match(workflow, /PRODUCTION_KNOWN_HOSTS/);
   assert.match(deploy, /flock -n/);
-  // The binary that will run the release is checked against the pin before
-  // the deploy changes anything on the server.
+  // The deploy log records the Node that will run the release before the
+  // deploy changes anything on the server; there is no pin to check it against.
   assert.match(
     deploy,
-    /"\$\{node_bin\}" "\$\{staging_dir\}\/scripts\/check-node-runtime\.js"\n[\s\S]*"\$\{storage_script\}" preflight/,
+    /printf 'node %s\\n' "\$\("\$\{node_bin\}" --version\)"\n[\s\S]*"\$\{storage_script\}" preflight/,
   );
+  assert.doesNotMatch(deploy, /check-node-/);
   assert.match(deploy, /verify-release\.sh/);
   assert.match(deploy, /smoke-signing\.js/);
   assert.match(deploy, /pdf_signing_process_start_time_seconds/);

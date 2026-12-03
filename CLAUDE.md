@@ -18,8 +18,9 @@ are Russian.
 
 ## Commands
 
-Toolchain: Node from `.node-version`, npm from `package.json#packageManager`,
-Python in the range given in `docs/SUPPLY_CHAIN.md`, `openssl` (tests create
+Toolchain: the newest Node release (no pin, see Settled decisions), npm from
+`package.json#packageManager`, Python in the range given in
+`docs/SUPPLY_CHAIN.md`, `openssl` (tests create
 throwaway certificates and verify CMS) and `prlimit` at `PRLIMIT_PATH`
 (`src/runtime/process-runner.js`; readiness fails without it).
 
@@ -64,10 +65,9 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
   and false-positive handling are in `docs/SUPPLY_CHAIN.md`.
 - CI also runs weekly on a `schedule` against the head of `main`, and the same
   checks run on demand (`workflow_dispatch`); neither deploys. A red run of
-  either kind with no new commit means a new advisory, a drifted environment
-  or, from `scripts/check-node-security-releases.js` (these runs only), a Node
-  security release newer than the pin — not a broken commit
-  (`docs/SUPPLY_CHAIN.md`).
+  either kind with no new commit means a new advisory or a drifted
+  environment, a new Node release included (CI installs the latest) — not a
+  broken commit (`docs/SUPPLY_CHAIN.md`).
 - The committed SBOM records the npm version: run `npm run sbom:generate` and
   `sbom:check` only with the npm from `packageManager` (CI installs it globally;
   or point `NPM_CLI` at that npm's `npm-cli.js`).
@@ -197,6 +197,12 @@ shape.
 
 ## Settled decisions
 
+- **No Node pin; the project follows the newest Node.** Owner decision
+  (2026-12-03): no `.node-version` and no `engines`; CI installs the latest
+  release, and the deploy tests the server's Node. Nothing in the project
+  flags a Node security release the server lacks: keeping that Node current
+  is manual work on the shared host (`docs/SUPPLY_CHAIN.md`). The npm pin
+  and the dependency locks stay: the SBOM records the npm version.
 - **Failed CMS and certificate checks expose the verifier code.** Owner
   decision (2026-09-29): the `reason` field and the page show it, so a
   real-provider failure can be diagnosed from a screenshot without the
@@ -277,10 +283,9 @@ needs `npm run sbom:generate`.
   `scripts/smoke-signing.js`, switches the `current` symlink atomically and
   rolls back on any later failure.
 - Node on the server is installed by hand (`NODE_BIN` in
-  `scripts/deploy-production.sh`). Before touching anything the deploy runs
-  `scripts/check-node-runtime.js` with that binary: the pinned major, no older
-  than `.node-version`. Bump the pin only after the server has that Node, or
-  the deploy stops there (`docs/SUPPLY_CHAIN.md`).
+  `scripts/deploy-production.sh`). Before touching anything the deploy prints
+  that Node's version; `scripts/verify-release.sh` then runs every test on it.
+  A Node upgrade needs no commit (`docs/SUPPLY_CHAIN.md`).
 - After a deploy, read the `deploy-production` job log (a successful run
   prints `deployed <sha>`), then check the public `health/ready` and the
   neighbouring site served by the same Caddy block

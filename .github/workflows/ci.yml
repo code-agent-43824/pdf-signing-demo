@@ -34,10 +34,12 @@ jobs:
       - name: Scan full history for secrets
         run: ./scripts/scan-secrets.sh
 
+      # No Node pin: by the owner's decision the project follows the newest
+      # Node release, and the deploy runs every test on the server's Node.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
+          node-version: latest
           cache: npm
 
       - name: Set up Python
@@ -59,13 +61,6 @@ jobs:
             --requirement requirements.txt \
             --requirement requirements-dev.txt \
             --disable-pip
-
-      # Audits do not cover Node itself. Scheduled and manual runs only: on
-      # push a new Node release would block every commit until the server is
-      # upgraded.
-      - name: Check for Node security releases newer than the pin
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: node scripts/check-node-security-releases.js
 
   deploy-production:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip deploy]')
