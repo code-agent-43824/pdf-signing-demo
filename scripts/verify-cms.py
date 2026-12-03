@@ -16,8 +16,32 @@ OID_DATA = '1.2.840.113549.1.7.1'
 OID_CONTENT_TYPE = '1.2.840.113549.1.9.3'
 OID_MESSAGE_DIGEST = '1.2.840.113549.1.9.4'
 OID_SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47'
-OID_GOST_2012_256_SIGNATURE = '1.2.643.7.1.1.1.1'
-OID_GOST_2012_512_SIGNATURE = '1.2.643.7.1.1.1.2'
+OID_STREEBOG_256 = '1.2.643.7.1.1.2.2'
+OID_STREEBOG_512 = '1.2.643.7.1.1.2.3'
+
+# Signature algorithm OIDs a GOST R 34.10-2012 SignerInfo may carry: the
+# public key OID (CryptoPro, earlier Rutoken plugins) or the RFC 9215
+# signwithdigest OID (Rutoken plugin 4.13). Both name the same computation;
+# the value is (gostcrypto mode, required digest OID, coordinate size).
+GOST_SIGNATURES = {
+    '1.2.643.7.1.1.1.1': (gostsignature.MODE_256, OID_STREEBOG_256, 32),
+    '1.2.643.7.1.1.3.2': (gostsignature.MODE_256, OID_STREEBOG_256, 32),
+    '1.2.643.7.1.1.1.2': (gostsignature.MODE_512, OID_STREEBOG_512, 64),
+    '1.2.643.7.1.1.3.3': (gostsignature.MODE_512, OID_STREEBOG_512, 64),
+}
+
+RSA_SIGNATURES = {
+    '1.2.840.113549.1.1.1',
+    '1.2.840.113549.1.1.11',
+    '1.2.840.113549.1.1.12',
+    '1.2.840.113549.1.1.13',
+}
+
+ECDSA_SIGNATURES = {
+    '1.2.840.10045.4.3.2',
+    '1.2.840.10045.4.3.3',
+    '1.2.840.10045.4.3.4',
+}
 
 COMBINED_SIGNATURE_DIGESTS = {
     '1.2.840.113549.1.1.11': '2.16.840.1.101.3.4.2.1',
@@ -32,8 +56,8 @@ DIGESTS = {
     '2.16.840.1.101.3.4.2.1': ('sha256', hashlib.sha256, hashes.SHA256),
     '2.16.840.1.101.3.4.2.2': ('sha384', hashlib.sha384, hashes.SHA384),
     '2.16.840.1.101.3.4.2.3': ('sha512', hashlib.sha512, hashes.SHA512),
-    '1.2.643.7.1.1.2.2': ('streebog256', None, None),
-    '1.2.643.7.1.1.2.3': ('streebog512', None, None),
+    OID_STREEBOG_256: ('streebog256', None, None),
+    OID_STREEBOG_512: ('streebog512', None, None),
 }
 
 GOST_CURVES = {
@@ -232,16 +256,10 @@ def gost_public_key_and_curve(certificate):
 
 
 def verify_gost_signature(certificate, signature_oid, digest_oid, payload, signature):
-    if signature_oid == OID_GOST_2012_256_SIGNATURE:
-        mode = gostsignature.MODE_256
-        expected_digest_oid = '1.2.643.7.1.1.2.2'
-        coordinate_size = 32
-    elif signature_oid == OID_GOST_2012_512_SIGNATURE:
-        mode = gostsignature.MODE_512
-        expected_digest_oid = '1.2.643.7.1.1.2.3'
-        coordinate_size = 64
-    else:
+    definition = GOST_SIGNATURES.get(signature_oid)
+    if definition is None:
         fail('UNSUPPORTED_SIGNATURE_ALGORITHM')
+    mode, expected_digest_oid, coordinate_size = definition
     if digest_oid != expected_digest_oid:
         fail('SIGNATURE_DIGEST_MISMATCH')
 
@@ -249,8 +267,9 @@ def verify_gost_signature(certificate, signature_oid, digest_oid, payload, signa
     if len(public_key) != coordinate_size * 2 or len(signature) != coordinate_size * 2:
         fail('INVALID_GOST_SIGNATURE_SIZE')
 
-    # X.509 stores each coordinate little-endian. CMS stores s || r, while
-    # gostcrypto accepts big-endian x || y, r || s and a big-endian digest.
+    # X.509 stores each coordinate little-endian. CMS stores s || r (RFC 9215
+    # encodes CMS and certificate signatures alike), while gostcrypto accepts
+    # big-endian x || y, r || s and a big-endian digest.
     public_key_for_verifier = (
         public_key[:coordinate_size][::-1] + public_key[coordinate_size:][::-1]
     )
@@ -267,6 +286,8 @@ def verify_gost_signature(certificate, signature_oid, digest_oid, payload, signa
 
 
 def verify_standard_signature(certificate, signature_oid, digest_oid, payload, signature):
+    if signature_oid not in RSA_SIGNATURES | ECDSA_SIGNATURES:
+        fail('UNSUPPORTED_SIGNATURE_ALGORITHM')
     definition = DIGESTS.get(digest_oid)
     if definition is None or definition[2] is None:
         fail('UNSUPPORTED_DIGEST_ALGORITHM')
@@ -277,20 +298,11 @@ def verify_standard_signature(certificate, signature_oid, digest_oid, payload, s
     try:
         public_key = crypto_x509.load_der_x509_certificate(certificate.dump()).public_key()
         if isinstance(public_key, rsa.RSAPublicKey):
-            if signature_oid not in {
-                '1.2.840.113549.1.1.1',
-                '1.2.840.113549.1.1.11',
-                '1.2.840.113549.1.1.12',
-                '1.2.840.113549.1.1.13',
-            }:
+            if signature_oid not in RSA_SIGNATURES:
                 fail('SIGNATURE_KEY_TYPE_MISMATCH')
             public_key.verify(signature, payload, padding.PKCS1v15(), hash_algorithm)
         elif isinstance(public_key, ec.EllipticCurvePublicKey):
-            if signature_oid not in {
-                '1.2.840.10045.4.3.2',
-                '1.2.840.10045.4.3.3',
-                '1.2.840.10045.4.3.4',
-            }:
+            if signature_oid not in ECDSA_SIGNATURES:
                 fail('SIGNATURE_KEY_TYPE_MISMATCH')
             public_key.verify(signature, payload, ec.ECDSA(hash_algorithm))
         else:
@@ -357,10 +369,7 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
         fail('NON_CANONICAL_SIGNED_ATTRIBUTES')
     signature_oid = signer_info['signature_algorithm']['algorithm'].dotted
     signature = signer_info['signature'].native
-    if signature_oid in {
-        OID_GOST_2012_256_SIGNATURE,
-        OID_GOST_2012_512_SIGNATURE,
-    }:
+    if signature_oid in GOST_SIGNATURES:
         verify_gost_signature(
             signer_certificate,
             signature_oid,

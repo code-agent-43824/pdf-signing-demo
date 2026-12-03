@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 import base64
 import sys
-from asn1crypto import cms, core, parser
+from asn1crypto import algos, cms, core, parser
 
+# CryptoPro and earlier Rutoken plugins put the GOST R 34.10-2012 public key
+# OID into SignerInfo.signatureAlgorithm with NULL parameters; the signer's
+# key parameters are copied there.
 GOST_2012_256_SIG_OID = '1.2.643.7.1.1.1.1'
 GOST_2012_512_SIG_OID = '1.2.643.7.1.1.1.2'
 TARGET_SIG_OIDS = {GOST_2012_256_SIG_OID, GOST_2012_512_SIG_OID}
+# Rutoken plugin 4.13 writes the signwithdigest OIDs, and RFC 9215 (section 2)
+# says an AlgorithmIdentifier with them MUST omit parameters: they are never
+# copied from the certificate, and a NULL is dropped.
+GOST_2012_SIGNWITHDIGEST_OIDS = {'1.2.643.7.1.1.3.2', '1.2.643.7.1.1.3.3'}
 
 
 def parse_children(content):
@@ -81,6 +88,18 @@ def needs_gost_signature_parameter_fix(signer_info):
     return isinstance(parameters, core.Null)
 
 
+def drop_null_signwithdigest_parameters(signer_info):
+    signature_algorithm = signer_info['signature_algorithm']
+    algorithm = signature_algorithm['algorithm'].dotted
+    if algorithm not in GOST_2012_SIGNWITHDIGEST_OIDS:
+        return False
+    parameters = signature_algorithm['parameters']
+    if not isinstance(parameters, core.Any) or not isinstance(parameters.parsed, core.Null):
+        return False
+    signer_info['signature_algorithm'] = algos.SignedDigestAlgorithm({'algorithm': algorithm})
+    return True
+
+
 def select_signer_certificate(certificates, signer_info):
     sid = signer_info['sid']
     candidates = [item.chosen for item in certificates if item.name == 'certificate']
@@ -118,6 +137,9 @@ def normalize_cms_signature(cms_der):
 
     changed = False
     for signer_info in signer_infos:
+        if drop_null_signwithdigest_parameters(signer_info):
+            changed = True
+            continue
         if not needs_gost_signature_parameter_fix(signer_info):
             continue
         signer_certificate = select_signer_certificate(certificates, signer_info)

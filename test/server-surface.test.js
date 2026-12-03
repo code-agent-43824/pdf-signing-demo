@@ -727,6 +727,53 @@ test('complete verifies CMS integrity, certificate binding and retry semantics',
   );
 });
 
+test('complete accepts a GOST CMS with the signwithdigest OID that Rutoken plugin 4.13 writes', async () => {
+  const helper = path.join(PROJECT_ROOT, 'test', 'gost_cms.py');
+  const certPath = path.join(tempDir, 'gost-cert.der');
+  const keyPath = path.join(tempDir, 'gost-key.bin');
+  execFileSync('python3', [helper, 'certificate', '256', certPath, keyPath]);
+  const prepareResponse = await postJson('api/sign/prepare', {
+    pdfBase64: fs
+      .readFileSync(path.join(PROJECT_ROOT, 'test', 'fixtures', 'pdf', 'simple.pdf'))
+      .toString('base64'),
+    sourceName: 'gost.pdf',
+    signer: { certificateBase64: fs.readFileSync(certPath).toString('base64') },
+  });
+  assert.equal(prepareResponse.status, 200);
+  const prepared = await prepareResponse.json();
+  const contentPath = path.join(tempDir, 'gost-content.bin');
+  const cmsPath = path.join(tempDir, 'gost-cms.der');
+  fs.writeFileSync(contentPath, Buffer.from(prepared.contentToSignBase64, 'base64'));
+  // RFC 9215 signwithdigest-gost3410-12-256 without parameters.
+  execFileSync('python3', [
+    helper,
+    'sign',
+    contentPath,
+    certPath,
+    keyPath,
+    cmsPath,
+    '1.2.643.7.1.1.3.2',
+    'absent',
+  ]);
+
+  const completeResponse = await postJson('api/sign/complete', {
+    sessionId: prepared.sessionId,
+    cmsSignatureBase64: fs.readFileSync(cmsPath).toString('base64'),
+  });
+  assert.equal(completeResponse.status, 200);
+  const completed = await completeResponse.json();
+  assert.deepEqual(completed.verification.integrity, {
+    status: 'valid',
+    code: 'CMS_INTEGRITY_VALID',
+    signaturesVerified: 1,
+    signerCertificateMatched: true,
+    digestAlgorithm: '1.2.643.7.1.1.2.2',
+    signatureAlgorithm: '1.2.643.7.1.1.3.2',
+  });
+  assert.equal(completed.verification.trust.status, 'not_checked');
+  assert.equal(completed.verification.qualified.status, 'not_checked');
+});
+
 test('legacy public generated files are not served by either static route', async () => {
   const response = await fetch(new URL(`generated/${path.basename(publicLeakProbePath)}`, baseUrl));
   assert.equal(response.status, 404);

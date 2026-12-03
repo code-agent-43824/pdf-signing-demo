@@ -253,7 +253,9 @@ JSON Schema (`src/http/validation.js`): неизвестные поля и зн�
 проверяет:
 
 - единственный `SignerInfo` и точное разрешение его сертификата по SID;
-- поддерживаемые алгоритмы хеширования и подписи;
+- поддерживаемые алгоритмы хеширования и подписи; ГОСТ Р 34.10-2012
+  принимается и с OID ключа, и с OID signwithdigest из RFC 9215, который
+  пишет Рутокен-плагин 4.13 (`GOST_SIGNATURES` в `scripts/verify-cms.py`);
 - обязательные `contentType`, `messageDigest` и `signingCertificateV2`;
 - `messageDigest` по точным байтам подготовленного `/ByteRange`;
 - криптографическую подпись DER-кодированных signed attributes;
