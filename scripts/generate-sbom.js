@@ -36,6 +36,8 @@ function generateNodeSbom() {
   delete sbom.serialNumber;
   if (sbom.metadata) {
     delete sbom.metadata.timestamp;
+    // npm is not pinned, so its version stays out of the committed SBOM.
+    delete sbom.metadata.tools;
     sbom.metadata.component.name = manifest.name;
   }
   return sbom;

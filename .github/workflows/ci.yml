@@ -34,8 +34,9 @@ jobs:
       - name: Scan full history for secrets
         run: ./scripts/scan-secrets.sh
 
-      # No Node pin: by the owner's decision the project follows the newest
-      # Node release, and the deploy runs every test on the server's Node.
+      # No Node or npm pin: by the owner's decision the project follows the
+      # newest Node release and the npm bundled with it, and the deploy runs
+      # every test on the server's Node.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -47,9 +48,6 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-
-      - name: Use pinned npm
-        run: npm install --global npm@10.9.8
 
       - name: Bootstrap clean checkout and run all gates
         run: ./scripts/bootstrap-and-test.sh

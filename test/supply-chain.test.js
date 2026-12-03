@@ -26,9 +26,12 @@ function lockedPythonPackages(lockFile = 'requirements.txt') {
 test('runtime dependency trees are minimal and fully locked', () => {
   const packageJson = readJson('package.json');
   assert.deepEqual(Object.keys(packageJson.dependencies).sort(), ['ajv', 'express', 'pdf-lib']);
-  // No Node pin: by the owner's decision the project follows the newest Node.
+  // No Node or npm pin: by the owner's decision the project follows the newest
+  // Node and the npm bundled with it.
   assert.equal(fs.existsSync(path.join(root, '.node-version')), false);
   assert.equal(packageJson.engines, undefined);
+  assert.equal(packageJson.packageManager, undefined);
+  assert.equal(readJson('sbom/node.cdx.json').metadata.tools, undefined);
 
   const packageLock = readJson('package-lock.json');
   for (const removed of [

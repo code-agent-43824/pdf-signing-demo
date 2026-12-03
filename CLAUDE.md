@@ -18,8 +18,8 @@ are Russian.
 
 ## Commands
 
-Toolchain: the newest Node release (no pin, see Settled decisions), npm from
-`package.json#packageManager`, Python in the range given in
+Toolchain: the newest Node release and the npm bundled with it (neither is
+pinned, see Settled decisions), Python in the range given in
 `docs/SUPPLY_CHAIN.md`, `openssl` (tests create
 throwaway certificates and verify CMS) and `prlimit` at `PRLIMIT_PATH`
 (`src/runtime/process-runner.js`; readiness fails without it).
@@ -66,11 +66,12 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
 - CI also runs weekly on a `schedule` against the head of `main`, and the same
   checks run on demand (`workflow_dispatch`); neither deploys. A red run of
   either kind with no new commit means a new advisory or a drifted
-  environment, a new Node release included (CI installs the latest) — not a
-  broken commit (`docs/SUPPLY_CHAIN.md`).
-- The committed SBOM records the npm version: run `npm run sbom:generate` and
-  `sbom:check` only with the npm from `packageManager` (CI installs it globally;
-  or point `NPM_CLI` at that npm's `npm-cli.js`).
+  environment, a new Node or npm release included (CI installs the latest
+  Node) — not a broken commit (`docs/SUPPLY_CHAIN.md`).
+- The committed SBOM leaves out the npm version, but the `npm sbom` format
+  itself depends on it: run `npm run sbom:generate` with the npm bundled with
+  the latest Node, as CI does (or point `NPM_CLI` at that npm's
+  `npm-cli.js`).
 - `npm run fixtures:generate` rebuilds `test/fixtures/` deterministically, and
   `verify` fails if the output differs from the index (`git diff --exit-code --
   test/fixtures`). Stage edits there, `generate.py` included, before a local
@@ -197,12 +198,13 @@ shape.
 
 ## Settled decisions
 
-- **No Node pin; the project follows the newest Node.** Owner decision
-  (2026-12-03): no `.node-version` and no `engines`; CI installs the latest
-  release, and the deploy tests the server's Node. Nothing in the project
-  flags a Node security release the server lacks: keeping that Node current
-  is manual work on the shared host (`docs/SUPPLY_CHAIN.md`). The npm pin
-  and the dependency locks stay: the SBOM records the npm version.
+- **No Node or npm pin; the project follows the newest Node and its npm.**
+  Owner decision (2026-12-03): no `.node-version`, `engines` or
+  `packageManager`; CI installs the latest Node and uses its npm, and the
+  deploy tests the server's Node with the npm bundled with it. Nothing in the
+  project flags a Node security release the server lacks: keeping that Node
+  current is manual work on the shared host (`docs/SUPPLY_CHAIN.md`). The
+  dependency locks stay pinned.
 - **Failed CMS and certificate checks expose the verifier code.** Owner
   decision (2026-09-29): the `reason` field and the page show it, so a
   real-provider failure can be diagnosed from a screenshot without the

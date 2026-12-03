@@ -341,13 +341,13 @@ Workflow использует GitHub Environment `production`: host и user хр
 переменных `PRODUCTION_HOST`/`PRODUCTION_USER`, приватный ключ и точная строка
 host key — в секретах `PRODUCTION_SSH_KEY` и `PRODUCTION_KNOWN_HOSTS`. Ключ на
 сервере отдельный и имеет SSH-ограничение `restrict`; административные ключи
-в CI не передаются. Деплой на сервере использует отдельную копию npm
-закреплённой версии (`NPM_CLI` в `scripts/deploy-production.sh`); npm не
-входит в runtime-зависимости приложения. Node деплой берёт из `NODE_BIN` (по
-умолчанию — тот же бинарник, которым сервис запускается в
-`deploy/pdf-signing-demo.service`) и до любых изменений на сервере печатает
-его версию в лог. Версию Node проект не закрепляет и ориентируется на самую
-свежую; совместимость с Node сервера проверяют тесты
+в CI не передаются. Node деплой берёт из `NODE_BIN` (по умолчанию — тот же
+бинарник, которым сервис запускается в `deploy/pdf-signing-demo.service`), а
+npm — из комплекта этой Node (`NPM_CLI` в `scripts/deploy-production.sh`);
+npm не входит в runtime-зависимости приложения. До любых изменений на
+сервере деплой печатает версии Node и npm в лог. Версии Node и npm проект не
+закрепляет и ориентируется на самые свежие; совместимость с Node сервера
+проверяют тесты
 `scripts/verify-release.sh`. Порядок обновления Node — в
 `docs/SUPPLY_CHAIN.md`.
 

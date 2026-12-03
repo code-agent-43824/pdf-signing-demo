@@ -7,9 +7,11 @@
   последний релиз (`node-version: latest` в `.github/workflows/ci.yml`).
   Деплой печатает в лог версию Node сервера до любых изменений, а
   `scripts/verify-release.sh` прогоняет на ней все тесты.
-- npm — версия из `package.json#packageManager`. CI ставит её глобально, деплой
-  на сервере использует отдельную копию этой версии (`NPM_CLI` в
-  `scripts/deploy-production.sh`).
+- npm — тот, что идёт с Node: по решению владельца (2026-12-03) версия npm
+  тоже не закреплена (нет `packageManager`). CI берёт npm из комплекта
+  последней Node; деплой — из каталога Node сервера (`npm_cli` в
+  `scripts/deploy-production.sh`, переопределяется `NPM_CLI`) и печатает
+  его версию рядом с версией Node.
 - Python — от 3.12 до 3.14. CI работает на версии из
   `.github/workflows/ci.yml`, production — на 3.14.
 
@@ -43,7 +45,7 @@ Biome (раздел «Lint и форматирование»). В runtime dev-п
 npm ci --omit=dev
 ```
 
-Зависимости обновляются закреплёнными Node и npm: `npm install
+Зависимости обновляются последними Node и npm: `npm install
 --package-lock-only` (для транзитивного пакета — `npm update <пакет>
 --package-lock-only`), затем `npm ci` и `npm run verify`. Незакоммиченный
 lock-файл в релиз не попадает.
@@ -97,9 +99,12 @@ golden-набор на Python 3.12 и на production Python 3.14 (его про
 - `sbom/python.cdx.json` — из полного lock Python с хешами.
 
 Изменчивые временные метки и UUID в CycloneDX необязательны и намеренно
-опущены, поэтому `npm run sbom:check` роняет CI на устаревшем манифесте. В
-`sbom/node.cdx.json` записывается версия npm, так что генерировать и проверять
-SBOM нужно npm из `packageManager`: другая версия даёт ложное расхождение.
+опущены, поэтому `npm run sbom:check` роняет CI на устаревшем манифесте.
+Версию npm (`metadata.tools`) генератор тоже вырезает: npm не закреплён. Сам
+формат `npm sbom` от версии npm зависит (у npm 10 он другой, у 11 и 12
+совпадает), поэтому SBOM генерируется npm из комплекта последней Node, как в
+CI. Если новый npm изменит формат, `sbom:check` покраснеет без нового коммита
+— SBOM нужно пересоздать.
 
 Гейты цепочки поставок в CI, в порядке выполнения
 (`scripts/bootstrap-and-test.sh` и `.github/workflows/ci.yml`):
@@ -149,7 +154,7 @@ concurrency.
 - Biome — точный пин в `devDependencies`. `package-lock.json` закрепляет
   по integrity сборки под все платформы, а SBOM и деплой dev-пакеты не
   включают. Обновление: `npm install --save-dev --save-exact
-  @biomejs/biome@<версия>` закреплённым npm, затем `npm run lint`.
+  @biomejs/biome@<версия>`, затем `npm run lint`.
 - Ruff — `requirements-dev.in`, lock с хешами — `requirements-dev.txt`
   (раздел «Зависимости Python»). Обновление: правка пина в
   `requirements-dev.in`, пересборка lock, `npm run lint`.

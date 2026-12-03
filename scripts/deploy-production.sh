@@ -8,7 +8,8 @@ service_root="${SERVICE_ROOT:-/home/openclaw/services/pdf-signing-demo}"
 service_name="${SERVICE_NAME:-pdf-signing-demo.service}"
 public_url="${PUBLIC_URL:-https://mescheryakov.pro/pdf-signing/}"
 node_bin="${NODE_BIN:-/home/openclaw/runtime/pdf-signing-node/bin/node}"
-npm_cli="${NPM_CLI:-/home/openclaw/runtime/npm-10.9.8/bin/npm-cli.js}"
+# No npm pin: by default the npm bundled with that Node.
+npm_cli="${NPM_CLI:-$(dirname -- "$(realpath -- "${node_bin}")")/../lib/node_modules/npm/bin/npm-cli.js}"
 user_unit_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 unit_path="${user_unit_dir}/${service_name}"
 
@@ -83,13 +84,12 @@ rollback() {
 }
 trap rollback EXIT
 
-if [[ "$("${node_bin}" "${npm_cli}" --version)" != 10.9.8 ]]; then
-  echo "pinned npm 10.9.8 is unavailable" >&2
-  exit 1
-fi
-# No Node pin: the log records the server's Node, and verify-release.sh
-# below runs every test on it before the release goes live.
-printf 'node %s\n' "$("${node_bin}" --version)"
+# No Node or npm pin: the log records the server's Node and npm, and
+# verify-release.sh below runs every test on them before the release goes
+# live. Either one failing to start stops the deploy here.
+node_version="$("${node_bin}" --version)"
+npm_version="$("${node_bin}" "${npm_cli}" --version)"
+printf 'node %s, npm %s\n' "${node_version}" "${npm_version}"
 
 "${storage_script}" preflight "${service_root}" "${staging_dir}"
 

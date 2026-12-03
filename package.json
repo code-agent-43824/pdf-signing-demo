@@ -4,7 +4,6 @@
   "description": "",
   "main": "index.js",
   "type": "commonjs",
-  "packageManager": "npm@10.9.8",
   "scripts": {
     "test": "node --test --test-concurrency=1",
     "test:golden": "node --test --test-concurrency=1 test/pades-golden.test.js",

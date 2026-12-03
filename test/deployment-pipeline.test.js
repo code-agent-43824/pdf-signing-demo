@@ -37,18 +37,20 @@ test('production deployment keeps required safety gates', () => {
       `group: pdf-signing-\\$\\{\\{ \\(${checkRun}\\) && github\\.event_name \\|\\| github\\.ref \\}\\}`,
     ),
   );
-  // No Node pin: CI follows the newest Node release.
+  // No Node or npm pin: CI follows the newest Node and its bundled npm.
   assert.match(workflow, /^ {10}node-version: latest$/m);
-  assert.doesNotMatch(workflow, /node-version-file|check-node-/);
+  assert.doesNotMatch(workflow, /node-version-file|check-node-|npm@/);
   assert.match(workflow, /PRODUCTION_KNOWN_HOSTS/);
   assert.match(deploy, /flock -n/);
-  // The deploy log records the Node that will run the release before the
-  // deploy changes anything on the server; there is no pin to check it against.
+  // The deploy log records the Node and npm that will run the release before
+  // the deploy changes anything on the server; there is no pin to check them
+  // against, and npm defaults to the one bundled with that Node.
   assert.match(
     deploy,
-    /printf 'node %s\\n' "\$\("\$\{node_bin\}" --version\)"\n[\s\S]*"\$\{storage_script\}" preflight/,
+    /node_version="\$\("\$\{node_bin\}" --version\)"\nnpm_version="\$\("\$\{node_bin\}" "\$\{npm_cli\}" --version\)"\n[\s\S]*"\$\{storage_script\}" preflight/,
   );
-  assert.doesNotMatch(deploy, /check-node-/);
+  assert.match(deploy, /npm_cli="\$\{NPM_CLI:-.*\/lib\/node_modules\/npm\/bin\/npm-cli\.js\}"/);
+  assert.doesNotMatch(deploy, /check-node-|10\.9\.8/);
   assert.match(deploy, /verify-release\.sh/);
   assert.match(deploy, /smoke-signing\.js/);
   assert.match(deploy, /pdf_signing_process_start_time_seconds/);

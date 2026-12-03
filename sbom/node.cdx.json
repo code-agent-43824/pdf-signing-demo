@@ -9,13 +9,6 @@
         "phase": "pre-build"
       }
     ],
-    "tools": [
-      {
-        "vendor": "npm",
-        "name": "cli",
-        "version": "10.9.8"
-      }
-    ],
     "component": {
       "bom-ref": "pdf-signing-demo@3.0.0",
       "type": "application",
@@ -23,12 +16,7 @@
       "version": "3.0.0",
       "scope": "required",
       "purl": "pkg:npm/pdf-signing-demo@3.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": ""
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "vcs",
@@ -60,12 +48,7 @@
       "version": "1.0.0",
       "scope": "required",
       "purl": "pkg:npm/%40pdf-lib/standard-fonts@1.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@pdf-lib/standard-fonts"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -93,12 +76,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/%40pdf-lib/upng@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@pdf-lib/upng"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -126,12 +104,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/accepts@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/accepts"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -159,12 +132,7 @@
       "version": "8.20.0",
       "scope": "required",
       "purl": "pkg:npm/ajv@8.20.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/ajv"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -192,12 +160,7 @@
       "version": "2.4.0",
       "scope": "required",
       "purl": "pkg:npm/body-parser@2.4.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/body-parser"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -225,12 +188,7 @@
       "version": "2.1.0",
       "scope": "required",
       "purl": "pkg:npm/content-type@2.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/body-parser/node_modules/content-type"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -258,12 +216,7 @@
       "version": "3.1.2",
       "scope": "required",
       "purl": "pkg:npm/bytes@3.1.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/bytes"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -291,12 +244,7 @@
       "version": "1.0.2",
       "scope": "required",
       "purl": "pkg:npm/call-bind-apply-helpers@1.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/call-bind-apply-helpers"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -324,12 +272,7 @@
       "version": "1.0.4",
       "scope": "required",
       "purl": "pkg:npm/call-bound@1.0.4",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/call-bound"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -357,12 +300,7 @@
       "version": "1.1.0",
       "scope": "required",
       "purl": "pkg:npm/content-disposition@1.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/content-disposition"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -390,12 +328,7 @@
       "version": "1.0.5",
       "scope": "required",
       "purl": "pkg:npm/content-type@1.0.5",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/content-type"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -423,12 +356,7 @@
       "version": "0.7.2",
       "scope": "required",
       "purl": "pkg:npm/cookie@0.7.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/cookie"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -456,12 +384,7 @@
       "version": "1.2.2",
       "scope": "required",
       "purl": "pkg:npm/cookie-signature@1.2.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/cookie-signature"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -489,12 +412,7 @@
       "version": "4.4.3",
       "scope": "required",
       "purl": "pkg:npm/debug@4.4.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/debug"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -522,12 +440,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/depd@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/depd"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -555,12 +468,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/dunder-proto@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/dunder-proto"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -588,12 +496,7 @@
       "version": "1.1.1",
       "scope": "required",
       "purl": "pkg:npm/ee-first@1.1.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/ee-first"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -621,12 +524,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/encodeurl@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/encodeurl"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -654,12 +552,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/es-define-property@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/es-define-property"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -687,12 +580,7 @@
       "version": "1.3.0",
       "scope": "required",
       "purl": "pkg:npm/es-errors@1.3.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/es-errors"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -720,12 +608,7 @@
       "version": "1.1.2",
       "scope": "required",
       "purl": "pkg:npm/es-object-atoms@1.1.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/es-object-atoms"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -753,12 +636,7 @@
       "version": "1.0.3",
       "scope": "required",
       "purl": "pkg:npm/escape-html@1.0.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/escape-html"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -786,12 +664,7 @@
       "version": "1.8.1",
       "scope": "required",
       "purl": "pkg:npm/etag@1.8.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/etag"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -819,12 +692,7 @@
       "version": "5.2.1",
       "scope": "required",
       "purl": "pkg:npm/express@5.2.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/express"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -852,12 +720,7 @@
       "version": "3.1.3",
       "scope": "required",
       "purl": "pkg:npm/fast-deep-equal@3.1.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/fast-deep-equal"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -885,12 +748,7 @@
       "version": "3.1.9",
       "scope": "required",
       "purl": "pkg:npm/fast-uri@3.1.9",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/fast-uri"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -918,12 +776,7 @@
       "version": "2.1.1",
       "scope": "required",
       "purl": "pkg:npm/finalhandler@2.1.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/finalhandler"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -951,12 +804,7 @@
       "version": "0.2.0",
       "scope": "required",
       "purl": "pkg:npm/forwarded@0.2.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/forwarded"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -984,12 +832,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/fresh@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/fresh"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1017,12 +860,7 @@
       "version": "1.1.2",
       "scope": "required",
       "purl": "pkg:npm/function-bind@1.1.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/function-bind"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1050,12 +888,7 @@
       "version": "1.3.0",
       "scope": "required",
       "purl": "pkg:npm/get-intrinsic@1.3.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/get-intrinsic"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1083,12 +916,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/get-proto@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/get-proto"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1116,12 +944,7 @@
       "version": "1.2.0",
       "scope": "required",
       "purl": "pkg:npm/gopd@1.2.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/gopd"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1149,12 +972,7 @@
       "version": "1.1.0",
       "scope": "required",
       "purl": "pkg:npm/has-symbols@1.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/has-symbols"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1182,12 +1000,7 @@
       "version": "2.0.4",
       "scope": "required",
       "purl": "pkg:npm/hasown@2.0.4",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/hasown"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1215,12 +1028,7 @@
       "version": "2.0.1",
       "scope": "required",
       "purl": "pkg:npm/http-errors@2.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/http-errors"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1248,12 +1056,7 @@
       "version": "0.7.3",
       "scope": "required",
       "purl": "pkg:npm/iconv-lite@0.7.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/iconv-lite"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1281,12 +1084,7 @@
       "version": "2.0.4",
       "scope": "required",
       "purl": "pkg:npm/inherits@2.0.4",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/inherits"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1314,12 +1112,7 @@
       "version": "1.9.1",
       "scope": "required",
       "purl": "pkg:npm/ipaddr.js@1.9.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/ipaddr.js"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1347,12 +1140,7 @@
       "version": "4.0.0",
       "scope": "required",
       "purl": "pkg:npm/is-promise@4.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/is-promise"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1380,12 +1168,7 @@
       "version": "1.0.0",
       "scope": "required",
       "purl": "pkg:npm/json-schema-traverse@1.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/json-schema-traverse"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1413,12 +1196,7 @@
       "version": "1.1.0",
       "scope": "required",
       "purl": "pkg:npm/math-intrinsics@1.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/math-intrinsics"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1446,12 +1224,7 @@
       "version": "1.1.0",
       "scope": "required",
       "purl": "pkg:npm/media-typer@1.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/media-typer"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1479,12 +1252,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/merge-descriptors@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/merge-descriptors"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1512,12 +1280,7 @@
       "version": "1.54.0",
       "scope": "required",
       "purl": "pkg:npm/mime-db@1.54.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/mime-db"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1545,12 +1308,7 @@
       "version": "3.0.2",
       "scope": "required",
       "purl": "pkg:npm/mime-types@3.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/mime-types"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1578,12 +1336,7 @@
       "version": "2.1.3",
       "scope": "required",
       "purl": "pkg:npm/ms@2.1.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/ms"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1611,12 +1364,7 @@
       "version": "1.0.0",
       "scope": "required",
       "purl": "pkg:npm/negotiator@1.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/negotiator"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1644,12 +1392,7 @@
       "version": "1.13.4",
       "scope": "required",
       "purl": "pkg:npm/object-inspect@1.13.4",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/object-inspect"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1677,12 +1420,7 @@
       "version": "2.4.1",
       "scope": "required",
       "purl": "pkg:npm/on-finished@2.4.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/on-finished"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1710,12 +1448,7 @@
       "version": "1.4.0",
       "scope": "required",
       "purl": "pkg:npm/once@1.4.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/once"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1743,12 +1476,7 @@
       "version": "1.0.11",
       "scope": "required",
       "purl": "pkg:npm/pako@1.0.11",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/pako"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1774,12 +1502,7 @@
       "version": "1.3.3",
       "scope": "required",
       "purl": "pkg:npm/parseurl@1.3.3",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/parseurl"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1807,12 +1530,7 @@
       "version": "8.4.2",
       "scope": "required",
       "purl": "pkg:npm/path-to-regexp@8.4.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/path-to-regexp"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1840,12 +1558,7 @@
       "version": "1.17.1",
       "scope": "required",
       "purl": "pkg:npm/pdf-lib@1.17.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/pdf-lib"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1873,12 +1586,7 @@
       "version": "2.0.8",
       "scope": "required",
       "purl": "pkg:npm/proxy-addr@2.0.8",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/proxy-addr"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1906,12 +1614,7 @@
       "version": "6.17.1",
       "scope": "required",
       "purl": "pkg:npm/qs@6.17.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/qs"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1939,12 +1642,7 @@
       "version": "1.2.1",
       "scope": "required",
       "purl": "pkg:npm/range-parser@1.2.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/range-parser"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -1972,12 +1670,7 @@
       "version": "3.0.2",
       "scope": "required",
       "purl": "pkg:npm/raw-body@3.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/raw-body"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2005,12 +1698,7 @@
       "version": "2.0.2",
       "scope": "required",
       "purl": "pkg:npm/require-from-string@2.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/require-from-string"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2038,12 +1726,7 @@
       "version": "2.2.0",
       "scope": "required",
       "purl": "pkg:npm/router@2.2.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/router"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2071,12 +1754,7 @@
       "version": "2.1.2",
       "scope": "required",
       "purl": "pkg:npm/safer-buffer@2.1.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/safer-buffer"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2104,12 +1782,7 @@
       "version": "1.2.1",
       "scope": "required",
       "purl": "pkg:npm/send@1.2.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/send"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2137,12 +1810,7 @@
       "version": "2.2.1",
       "scope": "required",
       "purl": "pkg:npm/serve-static@2.2.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/serve-static"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2170,12 +1838,7 @@
       "version": "1.2.0",
       "scope": "required",
       "purl": "pkg:npm/setprototypeof@1.2.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/setprototypeof"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2203,12 +1866,7 @@
       "version": "1.1.1",
       "scope": "required",
       "purl": "pkg:npm/side-channel@1.1.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/side-channel"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2236,12 +1894,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/side-channel-list@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/side-channel-list"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2269,12 +1922,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/side-channel-map@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/side-channel-map"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2302,12 +1950,7 @@
       "version": "1.0.2",
       "scope": "required",
       "purl": "pkg:npm/side-channel-weakmap@1.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/side-channel-weakmap"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2335,12 +1978,7 @@
       "version": "2.0.2",
       "scope": "required",
       "purl": "pkg:npm/statuses@2.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/statuses"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2368,12 +2006,7 @@
       "version": "1.0.1",
       "scope": "required",
       "purl": "pkg:npm/toidentifier@1.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/toidentifier"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2401,12 +2034,7 @@
       "version": "1.14.1",
       "scope": "required",
       "purl": "pkg:npm/tslib@1.14.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/tslib"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2434,12 +2062,7 @@
       "version": "2.1.0",
       "scope": "required",
       "purl": "pkg:npm/type-is@2.1.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/type-is"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2467,12 +2090,7 @@
       "version": "2.0.0",
       "scope": "required",
       "purl": "pkg:npm/content-type@2.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/type-is/node_modules/content-type"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2500,12 +2118,7 @@
       "version": "1.0.0",
       "scope": "required",
       "purl": "pkg:npm/unpipe@1.0.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/unpipe"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2533,12 +2146,7 @@
       "version": "1.1.2",
       "scope": "required",
       "purl": "pkg:npm/vary@1.1.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/vary"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
@@ -2566,12 +2174,7 @@
       "version": "1.0.2",
       "scope": "required",
       "purl": "pkg:npm/wrappy@1.0.2",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/wrappy"
-        }
-      ],
+      "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
