@@ -5,8 +5,8 @@
 новый real-provider gate остаётся обязательным. 2026-10-03 — отчёт
 владельца о реальном Рутокене в Chrome (ниже).
 
-- **Production.** Релиз `a540d12` развёрнут CI/deploy `47129497915`: 102/102
-  тестов на сервере (Node 26.14.0, npm 11.21.3, Python 3.14, Pillow 13.0.0,
+- **Production.** Релиз `aaef17e` (код как в `a540d12`) развёрнут
+  CI/deploy `47139031078`: 102/102 тестов на сервере (Node 26.14.0, npm 11.21.3, Python 3.14, Pillow 13.0.0,
   pypdf 6.21.4),
   canary `valid/not_checked/not_checked`, pyHanko `intact/valid/trusted`.
   Публичный `health/ready` — 200, внешний
