@@ -2,6 +2,27 @@
 
 Что собирались сделать, что сделано и что дальше. Новые записи сверху.
 
+## 2026-12-03 — красный еженедельный CI: advisories npm, Python и Node
+
+**Найдено.** Еженедельные прогоны `main` (`069bcc6`) с 26.10 по 30.11
+красные: `npm audit` — `body-parser` 2.3.0 (high), `fast-uri` 3.1.8 и `qs`
+6.16.0 (moderate). Шаги после `verify` не запускались. Локально `pip-audit`
+по `requirements.txt`: 62 advisories в `pypdf` 6.19.0, `certifi` 2026.4.22 и
+`Pillow` 12.3.0; `requirements-dev.txt` чист.
+`scripts/check-node-security-releases.js`: пин 24.21.0 отстаёт от
+security-релизов 24.22.1 и 24.22.3.
+
+**План.** Владелец разрешил чинить и пушить только в `main`.
+
+1. План и запись (этот коммит).
+2. Один коммит `fix:`: npm-пакеты — `npm update --package-lock-only`
+   закреплённым npm 10.9.8; Python — пины `pypdf` 6.21.4, `Pillow` 13.0.0,
+   constraint `certifi` 2026.10.18, lock на Python 3.12 с `pip==26.1`,
+   `pip-tools==7.6.0`, `click==8.1.8`; SBOM. Проверка: `npm run verify`,
+   `pip-audit` по обоим lock. Выкатка через push, лог деплоя, `health/ready`,
+   `health/metrics`, соседний сайт.
+3. Node на сервере — ручная работа Watson; сообщить владельцу.
+
 ## 2026-10-16 — сценарий проверки провайдеров в облачном контейнере
 
 **Решение владельца.** Проверять CryptoPro и Рутокен в облачном контейнере:
