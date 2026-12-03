@@ -967,6 +967,100 @@ test('Rutoken environment owns discovery, refresh events and debounced token mon
   assert.deepEqual(diagnostics.get('extension'), { state: 'error', text: 'не найдено' });
 });
 
+test('Rutoken environment reruns the vendor script and rechecks a missing extension', async () => {
+  const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
+  const diagnostics = new Map();
+  const loads = [];
+  const timers = new Map();
+  let nextTimer = 1;
+  window.chrome = {};
+  const environment = window.PdfSigningRutoken.createEnvironment({
+    document: { hidden: false, addEventListener() {} },
+    async loadScript(options) {
+      loads.push({ ...options });
+    },
+    setDiagnostic(key, state, text) {
+      diagnostics.set(key, { state, text });
+    },
+    schedule(callback, delay) {
+      timers.set(nextTimer, { callback, delay });
+      nextTimer += 1;
+      return nextTimer - 1;
+    },
+    cancelSchedule(timer) {
+      timers.delete(timer);
+    },
+  });
+
+  window.rutoken = {
+    ready: Promise.resolve(),
+    async isExtensionInstalled() {
+      return false;
+    },
+  };
+  await assert.rejects(environment.initialize(), /Не найдено расширение/);
+  assert.equal(environment.isExtensionMissing(), true);
+  assert.deepEqual(loads, [{ reload: false }]);
+
+  const delays = [];
+  let rechecks = 0;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    delays.push(environment.scheduleExtensionRecheck(() => (rechecks += 1)));
+  }
+  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 15000, null]);
+  assert.equal(timers.size, 0, 'a new schedule cancels the pending one; none is left after null');
+  environment.cancelExtensionRecheck({ resetAttempts: true });
+  assert.equal(
+    environment.scheduleExtensionRecheck(() => (rechecks += 1)),
+    1000,
+  );
+  const [[firedTimer, { callback: fire, delay: firedDelay }]] = [...timers.entries()];
+  timers.delete(firedTimer);
+  fire();
+  assert.equal(firedDelay, 1000);
+  assert.equal(rechecks, 1);
+
+  // The extension object appeared: the rerun vendor script now reports it.
+  const plugin = {
+    valid: true,
+    ENUMERATE_DEVICES_LIST: 'list',
+    CERT_CATEGORY_USER: 'user',
+    async enumerateDevices() {
+      return [];
+    },
+    async enumerateCertificates() {
+      return [];
+    },
+  };
+  window.rutoken = {
+    ready: Promise.resolve(),
+    async isExtensionInstalled() {
+      return true;
+    },
+    async isPluginInstalled() {
+      return true;
+    },
+    async loadPlugin() {
+      return plugin;
+    },
+  };
+  environment.scheduleExtensionRecheck(() => {});
+  const snapshot = await environment.initialize();
+  assert.deepEqual(loads, [{ reload: false }, { reload: true }]);
+  assert.equal(snapshot.ready, true);
+  assert.equal(environment.isExtensionMissing(), false);
+  assert.equal(timers.size, 0, 'success cancels a pending recheck');
+  assert.deepEqual(diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
+  assert.equal(
+    environment.scheduleExtensionRecheck(() => {}),
+    1000,
+    'success resets the pauses',
+  );
+
+  await environment.initialize();
+  assert.deepEqual(loads.at(-1), { reload: false });
+});
+
 test('Rutoken initialization reports an extension or plugin that never answers', async () => {
   const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
   const diagnostics = new Map();

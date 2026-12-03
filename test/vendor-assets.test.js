@@ -103,6 +103,37 @@ test('CryptoPro loader reads the install-prompt flag when its load timer fires',
   await assert.rejects(prompting.sandbox.cadesplugin, /Истекло время ожидания загрузки плагина/);
 });
 
+test('a rerun of the Rutoken script finds an extension object that appeared after its first run', async () => {
+  // rutoken-plugin.min.js reads the extension's page object once; the page
+  // reruns the script after «no extension» (public/modules/rutoken-adapter.js).
+  const source = fs.readFileSync(path.join(VENDOR_DIR, 'rutoken-plugin.min.js'), 'utf8');
+  const sandbox = { Promise, navigator: { mimeTypes: {} } };
+  sandbox.window = sandbox;
+  const context = vm.createContext(sandbox);
+
+  vm.runInContext(source, context);
+  const rutoken = sandbox.rutoken;
+  await rutoken.ready;
+  assert.equal(await rutoken.isExtensionInstalled(), false);
+  assert.equal(await rutoken.isPluginInstalled(), false);
+
+  sandbox['C3B7563B-BF85-45B7-88FC-7CFF1BD3C2DB'] = {
+    initialize: async () => {},
+    isPluginInstalled: async () => true,
+  };
+  assert.equal(
+    await sandbox.rutoken.isExtensionInstalled(),
+    false,
+    'the first run never looks again',
+  );
+
+  vm.runInContext(source, context);
+  assert.equal(sandbox.rutoken, rutoken, 'the rerun updates the same object');
+  await sandbox.rutoken.ready;
+  assert.equal(await sandbox.rutoken.isExtensionInstalled(), true);
+  assert.equal(await sandbox.rutoken.isPluginInstalled(), true);
+});
+
 test('HTML has no inline script or event-handler escape hatch', () => {
   const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];

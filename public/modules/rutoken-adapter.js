@@ -359,6 +359,13 @@
     plugin: `Рутокен Плагин не ответил за ${RESPONSE_TIMEOUT_MS / 1000} с.`,
   };
 
+  // rutoken-plugin.min.js looks for the extension's page object once, when it
+  // runs, and otherwise answers «no extension» for good. A page opened before
+  // the browser started the extension would keep that answer, so after it the
+  // script is run again and the check repeated with growing pauses (and when
+  // the tab regains focus, see public/app.js).
+  const EXTENSION_RECHECK_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
+
   function createEnvironment({
     document,
     loadScript,
@@ -370,6 +377,9 @@
     let client = null;
     let monitorAttached = false;
     let monitorTimer = null;
+    let extensionMissing = false;
+    let extensionRecheckTimer = null;
+    let extensionRechecks = 0;
     const diagnostic = (key, state, text) => setDiagnostic(key, state, text);
 
     // `component` names the diagnostic that turns into «не отвечает».
@@ -496,18 +506,45 @@
       });
     }
 
+    function isExtensionMissing() {
+      return extensionMissing;
+    }
+
+    function cancelExtensionRecheck({ resetAttempts = false } = {}) {
+      if (extensionRecheckTimer) cancelSchedule(extensionRecheckTimer);
+      extensionRecheckTimer = null;
+      if (resetAttempts) extensionRechecks = 0;
+    }
+
+    // Returns the pause before the next check, or null once the pauses are
+    // used up.
+    function scheduleExtensionRecheck(callback) {
+      cancelExtensionRecheck();
+      const delay = EXTENSION_RECHECK_DELAYS_MS[extensionRechecks];
+      if (delay === undefined) return null;
+      extensionRechecks += 1;
+      extensionRecheckTimer = schedule(() => {
+        extensionRecheckTimer = null;
+        callback();
+      }, delay);
+      return delay;
+    }
+
     async function initialize() {
       diagnostic('extension', 'pending', 'Проверка…');
       diagnostic('plugin', 'pending', 'Проверка…');
       diagnostic('token', 'pending', 'Проверка…');
       try {
-        await loadScript();
+        // After «no extension» the vendor script has to run again to look for it.
+        await loadScript({ reload: extensionMissing });
+        extensionMissing = false;
         if (!root.rutoken) throw new Error('Скрипт rutoken-plugin.min.js не загрузился');
 
         await withResponseTimeout(root.rutoken.ready, 'extension');
         if (root.chrome || typeof root.InstallTrigger !== 'undefined') {
           if (!(await withResponseTimeout(root.rutoken.isExtensionInstalled(), 'extension'))) {
             diagnostic('extension', 'error', 'не найдено');
+            extensionMissing = true;
             throw new Error("Не найдено расширение 'Адаптер Рутокен Плагина'.");
           }
           diagnostic('extension', 'ready', 'доступно');
@@ -521,6 +558,7 @@
         const plugin = await withResponseTimeout(root.rutoken.loadPlugin(), 'plugin');
         if (!plugin?.valid) throw new Error('Не удалось загрузить Рутокен Плагин.');
         client = plugin;
+        cancelExtensionRecheck({ resetAttempts: true });
         diagnostic('plugin', 'ready', 'доступен');
         attachTokenMonitor(plugin);
         return refresh();
@@ -539,7 +577,16 @@
       }
     }
 
-    return Object.freeze({ bindRefreshEvents, describeError, initialize, isOperational, refresh });
+    return Object.freeze({
+      bindRefreshEvents,
+      cancelExtensionRecheck,
+      describeError,
+      initialize,
+      isExtensionMissing,
+      isOperational,
+      refresh,
+      scheduleExtensionRecheck,
+    });
   }
 
   root.PdfSigningRutoken = Object.freeze({
