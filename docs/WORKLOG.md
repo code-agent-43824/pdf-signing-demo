@@ -32,6 +32,16 @@ push.
   `CLAUDE.md` (settled decision) переписаны. На Node 26.14.0 и npm 10.9.8:
   `npm run verify` зелёный (102/102), SBOM не изменился, `bash -n` скрипта
   деплоя чист.
+- Выкатка (`7c2f8ad`). CI/deploy `47127028758`: CI скачал Node 26.14.0,
+  все гейты зелёные (102/102). На сервере деплой напечатал `node v26.14.0`
+  — Watson уже переключил Node; 102/102 тестов на Python 3.14, `npm audit` —
+  0, `pip check` чист, canary `valid/not_checked/not_checked`, pyHanko
+  `intact/valid/trusted`, в логе `deployed 7c2f8ad…`, отката нет. Снаружи
+  `health/ready` — 200, `health/metrics` — 404, UI и соседний сайт — 200;
+  3 из 14 запросов вернули `000` (нет соединения), повторы проходят.
+- Ручной прогон CI не запускал: проверки релизов Node больше нет, а все
+  остальные гейты прошли на push; `AGENTS.md` §1 оставляет GitHub API для
+  чтения.
 
 ## 2026-12-03 — переход на Node 26 LTS
 
