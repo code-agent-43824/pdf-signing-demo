@@ -1,13 +1,5 @@
 (function attachDialogs(root) {
-  function escapeHtml(value) {
-    return String(value ?? '')
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;');
-  }
-
-  function createDialogManager(document, { formatCertificateDate, getCertificateKey }) {
+  function createDialogManager(document) {
     let activeDialog = null;
 
     function close() {
@@ -65,16 +57,6 @@
           resolve(pin);
           pin = '';
         };
-        fragment.querySelectorAll('.pin-key').forEach((button) => {
-          button.addEventListener('click', () => {
-            shortPinConfirmed = false;
-            if (button.dataset.key) input.value = `${input.value}${button.dataset.key}`;
-            if (button.dataset.action === 'clear') input.value = '';
-            if (button.dataset.action === 'backspace') input.value = input.value.slice(0, -1);
-            error.classList.add('hidden');
-            input.focus();
-          });
-        });
         input.addEventListener('input', () => {
           shortPinConfirmed = false;
           error.classList.add('hidden');
@@ -127,74 +109,7 @@
       });
     }
 
-    function renderCertificateCard(certificate, index, isSelected) {
-      return `
-        <button type="button" class="certificate-card${isSelected ? ' is-selected' : ''}"
-          data-index="${index}" role="option" aria-selected="${isSelected ? 'true' : 'false'}">
-          <dl class="certificate-meta">
-            <dt>Common Name</dt><dd>${escapeHtml(certificate.commonName || certificate.label || '—')}${
-              certificate.category === 'unspec'
-                ? '<small class="muted certificate-note">Категория на токене не указана (UNSPEC)</small>'
-                : ''
-            }</dd>
-            <dt>Issuer</dt><dd>${escapeHtml(certificate.issuerLabel || certificate.issuerName || '—')}</dd>
-            <dt>Срок действия</dt><dd>${escapeHtml(formatCertificateDate(certificate.validToDate))}</dd>
-          </dl>
-        </button>`;
-    }
-
-    function openCertificate(certificates, preselectedCertificate = null) {
-      return new Promise((resolve, reject) => {
-        if (!certificates.length) {
-          reject(new Error('Не найдено доступных сертификатов.'));
-          return;
-        }
-        close();
-        const fragment = document
-          .getElementById('certificateDialogTemplate')
-          .content.cloneNode(true);
-        const backdrop = fragment.querySelector('.dialog-backdrop');
-        const list = fragment.querySelector('#certificateList');
-        const confirm = fragment.querySelector('#confirmCertificate');
-        const cancel = fragment.querySelector('#cancelCertificate');
-        const preselectedKey = getCertificateKey(preselectedCertificate);
-        let selectedIndex = Math.max(
-          0,
-          certificates.findIndex(
-            (certificate) => getCertificateKey(certificate) === preselectedKey,
-          ),
-        );
-        activeDialog = backdrop;
-        const render = () => {
-          list.innerHTML = certificates
-            .map((certificate, index) =>
-              renderCertificateCard(certificate, index, index === selectedIndex),
-            )
-            .join('');
-          list.querySelectorAll('.certificate-card').forEach((card) => {
-            card.addEventListener('click', () => {
-              selectedIndex = Number(card.dataset.index);
-              render();
-            });
-          });
-        };
-        render();
-        confirm.addEventListener('click', () => {
-          const picked = certificates[selectedIndex];
-          close();
-          resolve(picked);
-        });
-        cancel.addEventListener('click', () =>
-          rejectAndClose(reject, 'Выбор сертификата отменён.'),
-        );
-        backdrop.addEventListener('click', (event) => {
-          if (event.target === backdrop) rejectAndClose(reject, 'Выбор сертификата отменён.');
-        });
-        document.body.appendChild(backdrop);
-      });
-    }
-
-    return Object.freeze({ close, openCertificate, openPin, openSigningConfirmation });
+    return Object.freeze({ close, openPin, openSigningConfirmation });
   }
 
   root.PdfSigningDialogs = Object.freeze({ createDialogManager });

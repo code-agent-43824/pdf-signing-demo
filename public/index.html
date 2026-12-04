@@ -3,159 +3,252 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Выдача формуляров — PDF Signing Demo</title>
+    <title>Подписание PDF — Рутокен</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main class="page">
-      <header class="topbar panel-shell">
-        <div class="brandline">
-          <span class="brandmark">РУТОКЕН</span>
-          <span class="brand-separator"></span>
-          <div class="titlegroup">
-            <h1>Подписание PDF</h1>
-          </div>
-        </div>
-        <div class="topbar-actions">
-          <button id="stampSettingsButton" class="secondary" type="button">Настроить штампы</button>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="./assets/icons/logo-rutoken.svg" alt="Рутокен" width="94" height="15" />
+          <span>PDF</span>
         </div>
       </header>
 
-      <section class="diagnostics-card panel-shell">
-        <div class="diagnostics-head">
-          <div class="diagnostics-icon">◌</div>
-          <div>
-            <h2>Диагностика среды</h2>
-            <p class="muted diagnostics-subtitle">Проверка доступности браузерных криптокомпонентов перед подписанием документа.</p>
-          </div>
-        </div>
-        <div class="diagnostics-grid">
-          <div class="diagnostic-item diagnostic-item-switcher">
-            <span class="diagnostic-label">Активный плагин</span>
-            <div class="plugin-toolbar compact-toolbar">
-              <div class="stack-switcher stack-switcher-inline" role="radiogroup" aria-label="Выбор криптоплагина">
-                <label class="stack-option">
-                  <input id="cryptoStackCryptoPro" type="radio" name="cryptoStack" value="cryptopro" checked />
-                  <span>КриптоПро Browser Plugin</span>
-                </label>
-                <label class="stack-option">
-                  <input id="cryptoStackRutoken" type="radio" name="cryptoStack" value="rutoken" />
-                  <span>Рутокен Плагин</span>
-                </label>
+      <section class="workspace">
+        <h1 class="page-title">Подпишите документ за 4 шага</h1>
+        <div class="layout">
+          <aside class="settings" aria-label="Подписание PDF электронной подписью">
+            <section id="documentStep" class="step is-active" aria-labelledby="documentStepTitle">
+              <div class="step-head">
+                <span class="step-number">1</span>
+                <h2 id="documentStepTitle" class="step-title">Исходный документ</h2>
               </div>
-            </div>
-          </div>
-          <div class="diagnostic-item diagnostic-item-strip">
-            <span class="diagnostic-label">Состояние компонентов</span>
-            <div id="environmentStatusStrip" class="environment-status-strip" aria-live="polite"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="workspace-grid">
-        <aside class="workflow-panel panel-shell">
-          <div class="workflow-head">
-            <h2>Подписание PDF электронной подписью</h2>
-            <p class="muted">Загрузите документ, проверьте состояние плагина и перейдите к подписанию.</p>
-          </div>
-
-          <div class="step-card">
-            <div class="step-index">1</div>
-            <div class="step-body">
-              <h3>Исходный документ</h3>
-              <p class="muted">PDF выбирается вручную для каждой новой подписи. Максимум 10 МиБ.</p>
-              <label id="uploadCard" class="file-card file-upload-card is-empty step-upload-button">
-                <input id="pdfUpload" type="file" accept="application/pdf" hidden />
-                <div class="file-upload-copy">
-                  <strong class="file-upload-title">Выбрать PDF</strong>
-                  <span id="uploadState">PDF ещё не выбран.</span>
-                  <span id="docMeta" class="step-meta muted">Ожидание загрузки пользовательского PDF.</span>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <div class="step-card">
-            <div class="step-index">2</div>
-            <div class="step-body">
-              <h3>Сертификат</h3>
-              <p class="muted">Сначала выберите сертификат, затем отдельно запускайте подпись.</p>
-              <div class="info-card">
-                <strong id="activePluginLabel">Активен CryptoPro</strong>
-                <span id="selectedCertificateLabel" class="muted">Сертификат не выбран.</span>
-                <span id="certificateCountHint" class="muted certificate-count-hint">Сертификаты ещё не загружены.</span>
+              <p id="documentHint" class="step-copy">PDF выбирается вручную для каждой новой подписи. Максимум 10 МБ</p>
+              <div id="uploadedFile" class="uploaded-file hidden">
+                <span class="uploaded-icon"><img src="./assets/icons/file.svg" alt="" width="20" height="20" /></span>
+                <span class="uploaded-copy">
+                  <b id="uploadedFileName"></b>
+                  <small id="uploadedFileMeta"></small>
+                </span>
+                <button id="replaceFileButton" class="replace-button" type="button">
+                  <img src="./assets/icons/replace.svg" alt="" width="16" height="16" />
+                  Заменить
+                </button>
               </div>
-              <button id="chooseCertificateButton" class="secondary workflow-secondary" type="button" disabled>Выбрать сертификат</button>
-            </div>
-          </div>
+            </section>
 
-          <div class="step-card">
-            <div class="step-index">3</div>
-            <div class="step-body">
-              <h3>Штамп подписи</h3>
-              <p class="muted">Выберите горизонтальную позицию штампа. Детальные параметры при необходимости доступны отдельно.</p>
-              <div class="stamp-position-grid" role="radiogroup" aria-label="Положение штампа">
-                <button id="stampPositionLeft" class="stamp-position-option" type="button" data-stamp-position="left"><span class="stamp-position-mini" aria-hidden="true"><span class="stamp-position-mark"></span></span><span class="stamp-position-text">Слева</span></button>
-                <button id="stampPositionCenterLeft" class="stamp-position-option" type="button" data-stamp-position="center-left"><span class="stamp-position-mini" aria-hidden="true"><span class="stamp-position-mark"></span></span><span class="stamp-position-text">Центр слева</span></button>
-                <button id="stampPositionCenterRight" class="stamp-position-option" type="button" data-stamp-position="center-right"><span class="stamp-position-mini" aria-hidden="true"><span class="stamp-position-mark"></span></span><span class="stamp-position-text">Центр справа</span></button>
-                <button id="stampPositionRight" class="stamp-position-option" type="button" data-stamp-position="right"><span class="stamp-position-mini" aria-hidden="true"><span class="stamp-position-mark"></span></span><span class="stamp-position-text">Справа</span></button>
+            <section id="pluginStep" class="step is-muted" aria-labelledby="pluginStepTitle">
+              <div class="step-head">
+                <span class="step-number">2</span>
+                <h2 id="pluginStepTitle" class="step-title">Выбор плагина</h2>
               </div>
-            </div>
-          </div>
-
-          <div class="status-box">
-            <strong>Статус операции</strong>
-            <div id="statusLog" class="status-log inline-status">Ожидание действий.</div>
-          </div>
-
-          <div class="workflow-actions">
-            <button id="signButton" class="primary workflow-primary">Подписать</button>
-          </div>
-        </aside>
-
-        <section class="preview-panel panel-shell">
-          <div class="panel-head preview-panel-head">
-            <div>
-              <h2 id="previewTitle">Предпросмотр документа</h2>
-              <span id="previewHint" class="muted">После загрузки PDF-файла его предпросмотр появится здесь</span>
-            </div>
-          </div>
-
-          <div class="viewer-shell">
-            <div class="viewer-file-bar">
-              <span id="viewerFileName" class="viewer-file-name">Документ не загружен</span>
-            </div>
-
-            <div class="viewer-stage">
-              <div id="sourceEmpty" class="preview-empty-state">
-                <div class="preview-empty-icon">📄</div>
-                <h3>Предпросмотр документа</h3>
-                <p>После загрузки PDF-файла его предпросмотр появится здесь.</p>
-                <div class="stamp-placeholder">
-                  <div class="stamp-placeholder-box">Здесь будет размещён штамп электронной подписи</div>
+              <div class="step-body">
+                <p class="step-copy">Выберите плагин подписания. Сертификаты станут доступны, когда плагин будет готов.</p>
+                <div class="plugin-options" role="radiogroup" aria-label="Выбор криптоплагина">
+                  <div class="plugin-option" data-plugin-option="rutoken">
+                    <label class="plugin-choice">
+                      <input id="cryptoStackRutoken" class="sr-only" type="radio" name="cryptoStack" value="rutoken" checked />
+                      <span class="radio" aria-hidden="true"></span>
+                      <b>Рутокен Плагин</b>
+                    </label>
+                    <button class="plugin-more" type="button" aria-expanded="false" aria-controls="rutokenDiagnostics" data-plugin-more="rutoken">
+                      <i class="plugin-badge hidden" data-plugin-badge="rutoken"></i>
+                      Подробнее
+                      <img class="chevron" src="./assets/icons/chevron-up.svg" alt="" width="16" height="16" />
+                    </button>
+                    <div id="rutokenDiagnostics" class="plugin-diagnostics hidden" data-plugin-diagnostics="rutoken"></div>
+                    <p class="plugin-error hidden" data-plugin-error="rutoken" role="alert"></p>
+                  </div>
+                  <div class="plugin-option" data-plugin-option="cryptopro">
+                    <label class="plugin-choice">
+                      <input id="cryptoStackCryptoPro" class="sr-only" type="radio" name="cryptoStack" value="cryptopro" />
+                      <span class="radio" aria-hidden="true"></span>
+                      <b>КриптоПро Browser Plugin</b>
+                    </label>
+                    <button class="plugin-more" type="button" aria-expanded="false" aria-controls="cryptoproDiagnostics" data-plugin-more="cryptopro">
+                      <i class="plugin-badge hidden" data-plugin-badge="cryptopro"></i>
+                      Подробнее
+                      <img class="chevron" src="./assets/icons/chevron-up.svg" alt="" width="16" height="16" />
+                    </button>
+                    <div id="cryptoproDiagnostics" class="plugin-diagnostics hidden" data-plugin-diagnostics="cryptopro"></div>
+                    <p class="plugin-error hidden" data-plugin-error="cryptopro" role="alert"></p>
+                  </div>
                 </div>
               </div>
+            </section>
 
-              <iframe id="sourcePdf" title="Исходный PDF" class="pdf-frame preview-frame hidden"></iframe>
-              <div id="signedState" class="empty-state hidden">Пока нет подписанного документа.</div>
-              <iframe id="signedPdf" title="Подписанный PDF" class="pdf-frame preview-frame hidden"></iframe>
+            <section id="certificateStep" class="step is-muted" aria-labelledby="certificateStepTitle">
+              <div class="step-head">
+                <span class="step-number">3</span>
+                <h2 id="certificateStepTitle" class="step-title">Выбор сертификата</h2>
+              </div>
+              <div class="step-body">
+                <div id="certificateLoading" class="step-loading hidden">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span id="certificateLoadingText">Загружаем сертификаты…</span>
+                </div>
+                <p id="certificateCountHint" class="step-copy"></p>
+                <div id="certificateList" class="certificate-list" role="radiogroup" aria-label="Сертификаты для подписи"></div>
+              </div>
+            </section>
+
+            <section id="stampStep" class="step is-muted" aria-labelledby="stampStepTitle">
+              <div class="step-head">
+                <span class="step-number">4</span>
+                <h2 id="stampStepTitle" class="step-title">Настройка штампа</h2>
+                <button id="stampSettingsButton" class="icon-button step-tool" type="button" title="Расширенные настройки штампа" aria-label="Расширенные настройки штампа">
+                  <img src="./assets/icons/gear.svg" alt="" width="16" height="16" />
+                </button>
+              </div>
+              <div class="step-body stamp-controls">
+                <div class="stamp-row">
+                  <fieldset class="stamp-field">
+                    <legend>Цвет</legend>
+                    <div class="color-options">
+                      <label class="color-option" title="Красный">
+                        <input class="sr-only" type="radio" name="stampColor" value="red" />
+                        <span class="color-dot is-red" aria-hidden="true"></span>
+                        <span class="sr-only">Красный</span>
+                      </label>
+                      <label class="color-option" title="Синий">
+                        <input class="sr-only" type="radio" name="stampColor" value="blue" />
+                        <span class="color-dot is-blue" aria-hidden="true"></span>
+                        <span class="sr-only">Синий</span>
+                      </label>
+                      <label class="color-option" title="Чёрный">
+                        <input class="sr-only" type="radio" name="stampColor" value="black" />
+                        <span class="color-dot is-black" aria-hidden="true"></span>
+                        <span class="sr-only">Чёрный</span>
+                      </label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="stamp-field">
+                    <legend>Положение</legend>
+                    <div class="position-options">
+                      <label class="position-option" title="Слева">
+                        <input class="sr-only" type="radio" name="stampPosition" value="left" data-stamp-position="left" />
+                        <span class="position-cell" aria-hidden="true"></span>
+                        <span class="sr-only">Слева</span>
+                      </label>
+                      <label class="position-option" title="Слева ближе к центру">
+                        <input class="sr-only" type="radio" name="stampPosition" value="center-left" data-stamp-position="center-left" />
+                        <span class="position-cell" aria-hidden="true"></span>
+                        <span class="sr-only">Слева ближе к центру</span>
+                      </label>
+                      <label class="position-option" title="Справа ближе к центру">
+                        <input class="sr-only" type="radio" name="stampPosition" value="center-right" data-stamp-position="center-right" />
+                        <span class="position-cell" aria-hidden="true"></span>
+                        <span class="sr-only">Справа ближе к центру</span>
+                      </label>
+                      <label class="position-option" title="Справа">
+                        <input class="sr-only" type="radio" name="stampPosition" value="right" data-stamp-position="right" />
+                        <span class="position-cell" aria-hidden="true"></span>
+                        <span class="sr-only">Справа</span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </div>
+                <p id="stampPositionHint" class="stamp-hint hidden"></p>
+                <fieldset class="size-fields">
+                  <legend class="sr-only">Размер штампа</legend>
+                  <label class="size-field">
+                    Ширина
+                    <span class="unit-input">
+                      <input id="stampWidthMm" type="number" min="28.3" max="423.3" step="0.1" inputmode="decimal" />
+                      <small>мм</small>
+                    </span>
+                  </label>
+                  <label class="size-field">
+                    Высота
+                    <span class="unit-input">
+                      <input id="stampHeightMm" type="number" min="14.2" max="423.3" step="0.1" inputmode="decimal" />
+                      <small>мм</small>
+                    </span>
+                  </label>
+                </fieldset>
+              </div>
+            </section>
+
+            <div class="sign-bar">
+              <button id="signButton" class="sign-button" type="button" disabled>
+                <span class="button-spinner hidden" aria-hidden="true"></span>
+                <span id="signButtonLabel">Подписать</span>
+              </button>
+            </div>
+          </aside>
+
+          <section class="viewer" aria-label="Предпросмотр документа">
+            <div class="viewer-bar">
+              <div class="viewer-title">
+                <img src="./assets/icons/file-text.svg" alt="" width="18" height="18" />
+                <span id="previewTitle">Предпросмотр документа</span>
+              </div>
+              <div id="resultActions" class="viewer-actions hidden">
+                <button id="resultInfoButton" class="icon-button" type="button" title="Информация о подписанном файле" aria-label="Информация о подписанном файле">
+                  <img src="./assets/icons/info.svg" alt="" width="18" height="18" />
+                </button>
+                <button id="shareResultButton" class="ghost-button hidden" type="button">
+                  <img src="./assets/icons/share.svg" alt="" width="16" height="16" />
+                  Поделиться
+                </button>
+                <a id="downloadLink" class="ghost-button hidden">
+                  <img src="./assets/icons/download.svg" alt="" width="16" height="16" />
+                  Скачать
+                </a>
+              </div>
             </div>
 
-          </div>
-        </section>
-      </section>
+            <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Выбрать или перетащить PDF документ">
+              <input id="pdfUpload" type="file" accept=".pdf,application/pdf" hidden />
+              <div class="file-card">
+                <img id="dropIcon" src="./assets/icons/file-large.svg" alt="" width="46" height="46" />
+                <div id="dropLoader" class="loader hidden"><span></span></div>
+              </div>
+              <div class="drop-copy" aria-live="polite">
+                <p id="dropTitle" class="drop-title">Перетащите PDF сюда</p>
+                <p id="dropSubtitle" class="drop-subtitle">или выберите файл на компьютере</p>
+              </div>
+              <div id="dropProgress" class="progress hidden" aria-hidden="true"><span></span></div>
+            </div>
 
-      <div id="successBanner" class="verification-banner hidden" aria-live="polite">
-        <div class="verification-summary">
-          <div class="integrity-icon" aria-hidden="true">✓</div>
-          <div>
-            <strong id="verificationTitle">Подписанный файл готов</strong>
-            <div id="verificationMessage" class="muted">Документ доступен для просмотра и скачивания в течение 15 минут.</div>
-          </div>
+            <div id="documentPreview" class="document-preview hidden">
+              <div class="document-toolbar">
+                <div class="document-file">
+                  <span><img src="./assets/icons/file-text.svg" alt="" width="18" height="18" /></span>
+                  <div>
+                    <b id="viewerFileName">Документ не загружен</b>
+                    <small id="viewerFileMeta"></small>
+                  </div>
+                </div>
+                <span id="viewerBadge" class="document-badge hidden"></span>
+              </div>
+              <div class="viewer-stage">
+                <iframe id="sourcePdf" title="Предпросмотр PDF" class="pdf-frame"></iframe>
+                <iframe id="signedPdf" title="Подписанный PDF" class="pdf-frame hidden"></iframe>
+                <div id="signedState" class="viewer-message hidden"></div>
+                <div id="previewBusy" class="preview-busy hidden" role="status">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span id="previewBusyText">Обновляем превью…</span>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
-        <div class="verification-actions">
-          <a id="downloadLink" class="download hidden verification-download">Скачать подписанный PDF</a>
-          <button id="resultInfoToggle" class="secondary verification-info-toggle" type="button" aria-expanded="false" aria-controls="verificationDetails">Информация о подписанном файле</button>
+      </section>
+    </main>
+
+    <div id="resultDialog" class="modal-backdrop hidden">
+      <div class="modal result-modal" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+        <button id="resultInfoToggle" class="icon-button modal-corner" type="button" aria-expanded="false" aria-controls="verificationDetails" title="Информация о подписанном файле" aria-label="Информация о подписанном файле">
+          <img src="./assets/icons/info.svg" alt="" width="18" height="18" />
+        </button>
+        <div class="modal-icon is-success" aria-hidden="true">
+          <svg viewBox="0 0 30 30" width="30" height="30"><path d="m7 15.5 5.2 5.2L23 9.8" fill="none" stroke="#29b073" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" /></svg>
+        </div>
+        <div class="modal-copy">
+          <p id="resultTitle" class="modal-title">Документ подписан</p>
+          <span id="verificationMessage">Скачайте подписанный документ.</span>
         </div>
         <div id="verificationDetails" class="verification-details hidden">
           <div class="verification-grid" role="list" aria-label="Результаты проверки подписи">
@@ -181,78 +274,75 @@
               <p id="qualifiedStatusText">Проверка по политике квалифицированной подписи не выполнялась.</p>
             </div>
           </div>
+          <p id="resultExpiryText" class="verification-expiry"></p>
         </div>
+        <button id="resultDownloadButton" class="primary-button wide" type="button">
+          <img src="./assets/icons/download-white.svg" alt="" width="18" height="18" />
+          Скачать документ
+        </button>
+        <button id="resultShareButton" class="secondary-button wide hidden" type="button">
+          <img src="./assets/icons/share.svg" alt="" width="16" height="16" />
+          Поделиться
+        </button>
+        <button id="closeResultButton" class="text-button" type="button">Закрыть</button>
       </div>
+    </div>
 
-      <div id="busyOverlay" class="busy-overlay hidden" aria-live="assertive" aria-busy="true">
-        <div class="busy-card" role="status" aria-label="Выполняется криптографическая операция">
-          <div class="busy-hourglass" aria-hidden="true">⏳</div>
-          <div class="busy-title">Пожалуйста, подождите</div>
-          <div id="busyOverlayMessage" class="busy-text">Выполняется операция с токеном или криптопровайдером…</div>
+    <div id="errorDialog" class="modal-backdrop hidden">
+      <div class="modal error-modal" role="alertdialog" aria-modal="true" aria-labelledby="errorTitle" aria-describedby="errorMessage">
+        <div class="modal-icon is-error" aria-hidden="true">
+          <svg viewBox="0 0 30 30" width="30" height="30"><path d="M15 8.5v8" fill="none" stroke="#d91e26" stroke-linecap="round" stroke-width="2.5" /><circle cx="15" cy="21.5" r="1.6" fill="#d91e26" /></svg>
         </div>
+        <div class="modal-copy">
+          <p id="errorTitle" class="modal-title">Что-то пошло не так</p>
+          <span id="errorMessage"></span>
+        </div>
+        <button id="closeErrorButton" class="primary-button wide" type="button">Понятно</button>
       </div>
-    </main>
+    </div>
 
-    <template id="certificateDialogTemplate">
-      <div class="dialog-backdrop">
-        <div class="dialog-card dialog-card-certificates">
-          <div class="dialog-titlebar">
-            <div>
-              <h3>Выбор сертификата</h3>
-              <p class="muted">Выберите сертификат для подписания документа.</p>
-            </div>
-          </div>
-          <div class="certificate-table-head">
-            <span>Владелец</span>
-            <span>Издатель</span>
-            <span>Действителен до</span>
-          </div>
-          <div id="certificateList" class="certificate-list" role="listbox" aria-label="Список сертификатов"></div>
-          <div class="dialog-actions">
-            <button id="cancelCertificate" class="secondary">Отмена</button>
-            <button id="confirmCertificate" class="primary">Выбрать</button>
-          </div>
+    <div id="busyOverlay" class="modal-backdrop busy-overlay hidden" aria-live="assertive" aria-busy="true">
+      <div class="modal busy-card" role="status" aria-label="Выполняется криптографическая операция">
+        <div class="token-reader" aria-hidden="true">
+          <span class="token-reader-core"></span>
+          <span class="token-reader-wave"></span>
+          <span class="token-reader-wave wave-two"></span>
         </div>
+        <div class="modal-copy">
+          <p class="modal-title">Пожалуйста, подождите</p>
+          <span id="busyOverlayMessage">Выполняется операция с токеном или криптопровайдером…</span>
+        </div>
+        <div class="token-progress" aria-hidden="true"><span></span></div>
       </div>
-    </template>
+    </div>
 
     <template id="rutokenPinDialogTemplate">
-      <div class="dialog-backdrop">
-        <div class="dialog-card dialog-card-pin">
-          <h3>PIN-код Рутокен</h3>
-          <p id="rutokenPinPrompt" class="muted">Введите PIN-код токена.</p>
-          <label class="field">
-            <span>PIN-код</span>
-            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="new-password" placeholder="••••••••" />
-          </label>
-          <div id="rutokenPinError" class="pin-error hidden"></div>
-          <div class="pin-pad" aria-label="Экранная цифровая клавиатура">
-            <button type="button" class="pin-key" data-key="1">1</button>
-            <button type="button" class="pin-key" data-key="2">2</button>
-            <button type="button" class="pin-key" data-key="3">3</button>
-            <button type="button" class="pin-key" data-key="4">4</button>
-            <button type="button" class="pin-key" data-key="5">5</button>
-            <button type="button" class="pin-key" data-key="6">6</button>
-            <button type="button" class="pin-key" data-key="7">7</button>
-            <button type="button" class="pin-key" data-key="8">8</button>
-            <button type="button" class="pin-key" data-key="9">9</button>
-            <button type="button" class="pin-key pin-key-action" data-action="clear">Сброс</button>
-            <button type="button" class="pin-key" data-key="0">0</button>
-            <button type="button" class="pin-key pin-key-action" data-action="backspace">⌫</button>
+      <div class="dialog-backdrop modal-backdrop">
+        <div class="modal pin-modal" role="dialog" aria-modal="true" aria-labelledby="rutokenPinTitle">
+          <div class="modal-copy is-left">
+            <p id="rutokenPinTitle" class="modal-title">PIN-код Рутокен</p>
+            <span id="rutokenPinPrompt">Введите PIN-код токена.</span>
           </div>
-          <div class="dialog-actions">
-            <button id="cancelRutokenPin" class="secondary">Отмена</button>
-            <button id="confirmRutokenPin" class="primary">Продолжить</button>
+          <label class="pin-field">
+            PIN-код
+            <span id="rutokenPinError" class="pin-error hidden" role="alert"></span>
+            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="new-password" aria-label="PIN-код Рутокен" />
+          </label>
+          <div class="modal-actions">
+            <button id="cancelRutokenPin" class="secondary-button" type="button">Отмена</button>
+            <button id="confirmRutokenPin" class="primary-button" type="button">Продолжить</button>
           </div>
         </div>
       </div>
     </template>
 
     <template id="signingConfirmationDialogTemplate">
-      <div class="dialog-backdrop">
-        <div class="dialog-card dialog-card-confirmation" role="dialog" aria-modal="true" aria-labelledby="signingConfirmationTitle">
-          <h3 id="signingConfirmationTitle">Подтвердите подписание</h3>
-          <p class="muted">Криптографическая операция будет выполнена только после вашего подтверждения.</p>
+      <div class="dialog-backdrop modal-backdrop">
+        <div class="modal confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="signingConfirmationTitle">
+          <div class="modal-copy is-left">
+            <p id="signingConfirmationTitle" class="modal-title">Подтвердите подписание</p>
+            <span>Криптографическая операция будет выполнена только после вашего подтверждения.</span>
+          </div>
           <dl class="confirmation-details">
             <dt>Документ</dt>
             <dd id="confirmationDocumentName"></dd>
@@ -260,12 +350,12 @@
             <dd id="confirmationDocumentDigest" class="confirmation-fingerprint"></dd>
             <dt>Сертификат</dt>
             <dd id="confirmationCertificateName"></dd>
-            <dt>Fingerprint сертификата</dt>
+            <dt>Отпечаток сертификата</dt>
             <dd id="confirmationCertificateFingerprint" class="confirmation-fingerprint"></dd>
           </dl>
-          <div class="dialog-actions">
-            <button id="cancelSigning" class="secondary" type="button">Отмена</button>
-            <button id="confirmSigning" class="primary" type="button">Подписать</button>
+          <div class="modal-actions">
+            <button id="cancelSigning" class="secondary-button" type="button">Отмена</button>
+            <button id="confirmSigning" class="primary-button" type="button">Подписать</button>
           </div>
         </div>
       </div>
@@ -293,11 +383,11 @@
                     <h4>Внешний вид</h4>
                     <div class="form-grid form-grid-compact">
                       <label class="field">
-                        <span>Ширина</span>
+                        <span>Ширина, pt</span>
                         <input id="appearanceWidth" type="number" min="80" max="1200" step="1" />
                       </label>
                       <label class="field">
-                        <span>Высота</span>
+                        <span>Высота, pt</span>
                         <input id="appearanceHeight" type="number" min="40" max="1200" step="1" />
                       </label>
                       <label class="field">

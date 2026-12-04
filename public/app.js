@@ -3,12 +3,14 @@ const state = {
   selectedCertificate: null,
   pluginReady: false,
   busyDepth: 0,
-  activeCryptoStack: 'cryptopro',
-  selectedStampPosition: 'right',
+  activeCryptoStack: 'rutoken',
+  selectedStampPosition: null,
   cryptoProviders: {
     cryptopro: {
       ready: false,
       checked: false,
+      initializing: false,
+      error: '',
       certificates: [],
       skippedCertificates: {},
       client: null,
@@ -21,6 +23,8 @@ const state = {
     rutoken: {
       ready: false,
       checked: false,
+      initializing: false,
+      error: '',
       certificates: [],
       skippedCertificates: {},
       client: null,
@@ -31,9 +35,16 @@ const state = {
       },
     },
   },
-  uploadedPdfBase64: null,
-  uploadedPdfName: null,
-  uploadedPdfObjectUrl: null,
+  // The chosen PDF: its bytes stay in the tab, so the digest shown before
+  // signing is of exactly the bytes the server holds, and an expired upload
+  // can be sent again.
+  document: null,
+  uploadingName: null,
+  signed: false,
+  // ?spike=cades-bes signs test bytes: the certificate steps work without a PDF.
+  spike: false,
+  sourceUrl: null,
+  previewUrl: null,
   defaultStampConfig: null,
   stampConfig: null,
   availableFonts: [],
@@ -63,21 +74,28 @@ const CRYPTO_STACK_LABELS = {
   rutoken: 'Рутокен',
 };
 
+const RUTOKEN_PLUGIN_PAGE = 'https://www.rutoken.ru/support/download/rutoken-plugin/';
+const CRYPTOPRO_PLUGIN_PAGE = 'https://cryptopro.ru/products/cades/plugin';
+const CRYPTOPRO_CSP_PAGE = 'https://cryptopro.ru/products/csp';
+
 const CRYPTO_DIAGNOSTIC_LAYOUTS = {
   cryptopro: [
-    { key: 'extension', label: 'Расширение CryptoPro' },
-    { key: 'plugin', label: 'Плагин CryptoPro' },
-    { key: 'csp', label: 'CryptoPro CSP' },
+    { key: 'extension', label: 'Расширение CryptoPro', download: CRYPTOPRO_PLUGIN_PAGE },
+    { key: 'plugin', label: 'Плагин CryptoPro', download: CRYPTOPRO_PLUGIN_PAGE },
+    { key: 'csp', label: 'CryptoPro CSP', download: CRYPTOPRO_CSP_PAGE },
   ],
   rutoken: [
-    { key: 'extension', label: 'Расширение Рутокен' },
-    { key: 'plugin', label: 'Плагин Рутокен' },
+    { key: 'extension', label: 'Расширение Рутокен', download: RUTOKEN_PLUGIN_PAGE },
+    { key: 'plugin', label: 'Плагин Рутокен', download: RUTOKEN_PLUGIN_PAGE },
     { key: 'token', label: 'Вставленный токен' },
   ],
 };
 
 const CRYPTO_STACK_STORAGE_KEY = 'pdf-signing-demo.crypto-stack';
-const STAMP_CONFIG_STORAGE_KEY = 'pdf-signing-demo.stamp-config';
+// Personal stamp settings saved by the previous interface are dropped: the
+// designer's stamp is the new default (docs/PLAN.md, «Новый дизайн»).
+const LEGACY_STAMP_CONFIG_STORAGE_KEY = 'pdf-signing-demo.stamp-config';
+const STAMP_CONFIG_STORAGE_KEY = 'pdf-signing-demo.stamp-config.v2';
 const CRYPTO_SCRIPTS = {
   cryptopro: {
     src: './vendor/cadesplugin_api.js',
@@ -89,7 +107,15 @@ const CRYPTO_SCRIPTS = {
   },
 };
 
-const STAMP_POSITION_PRESETS = window.PdfSigningPlacement.presets;
+const STAMP_COLORS = {
+  red: '#D71920',
+  blue: '#2368D6',
+  black: '#1E1E1E',
+};
+const POINTS_PER_MM = 72 / 25.4;
+const STAMP_WIDTH_LIMITS = [80, 1200];
+const STAMP_HEIGHT_LIMITS = [40, 1200];
+const PREVIEW_DELAY_MS = 500;
 
 const TEMPLATE_TOKEN_OPTIONS = [
   { value: '{signer.cert_id}', label: 'ID сертификата' },
@@ -105,21 +131,25 @@ const TEMPLATE_TOKEN_OPTIONS = [
   { value: '{signer.serial_number}', label: 'Serial number' },
 ];
 const apiClient = window.PdfSigningApi.createApiClient();
-const { describeSkippedCertificates, formatCertificateDate } = window.PdfSigningCertificates;
+const { describeSkippedCertificates, renderCertificateOption } = window.PdfSigningCertificates;
+const placement = window.PdfSigningPlacement;
 const stampConfigStore = window.PdfSigningStampConfig.createStampConfigStore(
   window.localStorage,
   STAMP_CONFIG_STORAGE_KEY,
 );
 const { clone: cloneConfig, ensureShape: ensureStampConfigShape } = stampConfigStore;
-const dialogManager = window.PdfSigningDialogs.createDialogManager(document, {
-  formatCertificateDate,
-  getCertificateKey,
-});
+const dialogManager = window.PdfSigningDialogs.createDialogManager(document);
 const previewUi = window.PdfSigningPreview.createPreviewUi(document, {
-  onExpired: () => setStatus('Срок хранения подписанного файла истёк. Подпишите документ заново.'),
-  onDownloadError: () => setStatus('Не удалось скачать подписанный файл. Повторите попытку.'),
+  onExpired: handleResultExpired,
+  onDownloadError: () =>
+    showError('Не удалось скачать файл', 'Не удалось скачать подписанный файл. Повторите попытку.'),
+  onShareError: () =>
+    showError(
+      'Не удалось поделиться',
+      'Системное меню «Поделиться» не открылось. Скачайте файл и отправьте его вручную.',
+    ),
 });
-const placementController = window.PdfSigningPlacement.createPlacementController({
+const placementController = placement.createPlacementController({
   document,
   ensureShape: ensureStampConfigShape,
   getConfig: () => state.stampConfig,
@@ -132,13 +162,23 @@ const placementController = window.PdfSigningPlacement.createPlacementController
     state.selectedStampPosition = preset;
   },
 });
+const SIGNING_PHASE_LABELS = {
+  prepare: 'Готовим документ…',
+  sign: 'Подписываем…',
+  complete: 'Встраиваем подпись…',
+};
 const signingOrchestrator = window.PdfSigningOrchestrator.createSigningOrchestrator({
-  apiClient,
+  apiClient: {
+    prepare: (payload) =>
+      withStoredDocument((documentId) => apiClient.prepare({ ...payload, documentId })),
+    complete: (payload) => apiClient.complete(payload),
+  },
   confirm: (details) => dialogManager.openSigningConfirmation(details),
   ensureRutokenLogin,
-  exportCertificate: exportSelectedCertificateBase64,
+  exportCertificate: certificateBase64For,
   getContext: () => ({
     certificate: state.selectedCertificate,
+    documentId: state.document?.id || null,
     logoutRutoken: async (deviceId) => {
       try {
         await state.cryptoProviders.rutoken.client?.logout(deviceId);
@@ -147,46 +187,64 @@ const signingOrchestrator = window.PdfSigningOrchestrator.createSigningOrchestra
       }
     },
     mode: state.activeCryptoStack,
-    pdfBase64: state.uploadedPdfBase64,
-    pdfName: state.uploadedPdfName,
+    pdfName: state.document?.name || null,
     pluginReady: state.pluginReady,
     providerLabel: getCryptoStackLabel(),
     stampConfig: state.stampConfig,
     stampPosition: state.selectedStampPosition,
   }),
+  localTime: browserLocalTime,
   refreshRutoken: () =>
-    withOperationalCryptoBusyOverlay('Проверяю состояние Рутокена…', () =>
-      requestRutokenEnvironmentRefresh({ silentStatus: true }),
+    withOperationalCryptoBusyOverlay('Читается состояние Рутокена…', () =>
+      requestRutokenEnvironmentRefresh(),
     ),
-  sha256: sha256HexFromBase64,
-  showResult: (completed) => previewUi.showSigned(completed),
+  sha256: sha256HexOfDocument,
+  showResult: (completed) => {
+    state.signed = true;
+    previewUi.showSigned(completed);
+    updateViewerFile();
+  },
   signCryptoPro: signPreparedContent,
   signRutoken: signPreparedContentRutoken,
-  status: setStatus,
+  status: setSigningPhase,
   updateAction: updatePrimaryActionState,
   workflow: signingWorkflow,
 });
 
-function setStatus(message) {
-  document.getElementById('statusLog').textContent = message;
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+// Errors are popups; there is no status line (owner decision 2026-12-04).
+function showError(title, message) {
+  byId('errorTitle').textContent = title;
+  byId('errorMessage').textContent = message;
+  byId('errorDialog').classList.remove('hidden');
+  byId('closeErrorButton').focus();
+}
+
+function closeError() {
+  byId('errorDialog').classList.add('hidden');
 }
 
 function pushBusyOverlay(message = 'Выполняется криптографическая операция…') {
   state.busyDepth += 1;
-  const overlay = document.getElementById('busyOverlay');
-  const text = document.getElementById('busyOverlayMessage');
-  if (text) {
-    text.textContent = message;
-  }
-  overlay?.classList.remove('hidden');
+  byId('busyOverlayMessage').textContent = message;
+  byId('busyOverlay').classList.remove('hidden');
 }
 
 function popBusyOverlay() {
   state.busyDepth = Math.max(0, state.busyDepth - 1);
-  if (state.busyDepth > 0) {
-    return;
-  }
-  document.getElementById('busyOverlay')?.classList.add('hidden');
+  if (state.busyDepth > 0) return;
+  byId('busyOverlay').classList.add('hidden');
 }
 
 async function withBusyOverlay(message, task) {
@@ -213,14 +271,6 @@ async function withOperationalCryptoBusyOverlay(
   return withBusyOverlay(message, task);
 }
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
 function setProviderDiagnostic(mode, key, nextState, text) {
   const provider = state.cryptoProviders[mode];
   if (!provider?.diagnostics?.[key]) return;
@@ -228,9 +278,7 @@ function setProviderDiagnostic(mode, key, nextState, text) {
     state: nextState,
     text,
   };
-  if (mode === state.activeCryptoStack) {
-    updateEnvironmentDiagnostics();
-  }
+  renderPluginStep();
 }
 
 function getCryptoStackLabel(mode = state.activeCryptoStack) {
@@ -249,15 +297,15 @@ function getCertificateKey(certificate, mode = state.activeCryptoStack) {
   return String(certificate.thumbprint || certificate.serialNumber || certificate.label || '');
 }
 
-function requestRutokenEnvironmentRefresh(options = {}) {
+function requestRutokenEnvironmentRefresh() {
   if (state.activeCryptoStack !== 'rutoken' || !state.cryptoProviders.rutoken.client) {
     return Promise.resolve();
   }
   return cryptoEnvironments.rutoken
     .refresh()
-    .then((snapshot) => applyRutokenSnapshot(snapshot, options))
+    .then((snapshot) => applyRutokenSnapshot(snapshot))
     .catch(() => {
-      // Ошибку уже показываем в статусах диагностики.
+      // Ошибку уже показываем в диагностике плагина.
     });
 }
 
@@ -269,153 +317,45 @@ function updateStampPlacementUi() {
   placementController.update();
 }
 
-function applyStampPlacementPreset(presetKey) {
-  placementController.apply(presetKey);
-}
-
-function applyRutokenSnapshot(snapshot, { silentStatus = false } = {}) {
+function applyRutokenSnapshot(snapshot) {
   const provider = state.cryptoProviders.rutoken;
-  const certificates = snapshot?.certificates || [];
-  const selectedKey =
-    state.activeCryptoStack === 'rutoken'
-      ? getCertificateKey(state.selectedCertificate, 'rutoken')
-      : '';
-  const selectedStillAvailable = selectedKey
-    ? certificates.some((certificate) => getCertificateKey(certificate, 'rutoken') === selectedKey)
-    : true;
   provider.ready = Boolean(snapshot?.ready);
   provider.client = snapshot?.client || null;
-  provider.certificates = certificates;
+  provider.certificates = snapshot?.certificates || [];
   provider.skippedCertificates = snapshot?.skippedCertificates || {};
-
+  provider.error = '';
   if (state.activeCryptoStack !== 'rutoken') return;
   syncActiveProviderState();
-  if (selectedKey && !selectedStillAvailable) {
-    setStatus(
-      'Ранее выбранный сертификат на Рутокене больше недоступен. Выберите сертификат заново.',
-    );
-    return;
-  }
-  if (!silentStatus) {
-    setStatus(
-      snapshot?.deviceIds?.length
-        ? 'Рутокен готов. Можно выбрать сертификат и подписать документ.'
-        : 'Рутокен плагин доступен, но токен не вставлен.',
-    );
-  }
 }
 
 function handleRutokenTokenEvent(event) {
   if (event.phase === 'refreshed') {
-    applyRutokenSnapshot(event.snapshot, { silentStatus: true });
-    if (state.activeCryptoStack === 'rutoken') {
-      setStatus(
-        event.type === 'connected' ? `Рутокен подключён: ${event.label}.` : 'Рутокен извлечён.',
-      );
-    }
+    applyRutokenSnapshot(event.snapshot);
     return;
   }
-  if (event.phase !== 'detected' || state.activeCryptoStack !== 'rutoken') return;
-  if (event.type === 'connected') {
-    setStatus('Рутокен подключён, обновляю состояние…');
-    return;
-  }
+  if (event.phase !== 'detected' || event.type === 'connected') return;
+  if (state.activeCryptoStack !== 'rutoken') return;
   state.cryptoProviders.rutoken.certificates = [];
   state.cryptoProviders.rutoken.skippedCertificates = {};
   syncActiveProviderState();
-  setStatus('Рутокен извлечён.');
 }
 
-function updateSelectedCertificateUi() {
-  const labelNode = document.getElementById('selectedCertificateLabel');
-  const countNode = document.getElementById('certificateCountHint');
-  const button = document.getElementById('chooseCertificateButton');
-  const certificateCount = state.certificates.length;
-
-  if (labelNode) {
-    if (state.selectedCertificate) {
-      labelNode.textContent = `Выбран: ${state.selectedCertificate.label}`;
-    } else {
-      labelNode.textContent = 'Сертификат не выбран.';
-    }
+// A certificate that disappears (token removed, store changed) is no longer
+// selected; a single certificate is selected for the user.
+function syncSelectedCertificate() {
+  const previousKey = getCertificateKey(state.selectedCertificate);
+  if (state.selectedCertificate) {
+    state.selectedCertificate =
+      state.certificates.find((certificate) => getCertificateKey(certificate) === previousKey)
+      || null;
   }
-
-  if (countNode) {
-    // A filtered-out certificate must not look like a missing one.
-    const skipped = describeSkippedCertificates(getActiveProviderState()?.skippedCertificates);
-    let hint;
-    if (!state.pluginReady) {
-      hint =
-        state.activeCryptoStack === 'cryptopro'
-          ? 'CryptoPro недоступен: установите или включите расширение и плагин либо выберите Рутокен.'
-          : 'Рутокен недоступен: проверьте расширение, плагин и подключение токена.';
-    } else if (!certificateCount) {
-      hint =
-        state.activeCryptoStack === 'rutoken'
-          ? 'Нет сертификатов для подписи. Сайт видит сертификаты категории «пользовательский» (USER) и без категории (UNSPEC) на подключённых токенах.'
-          : 'Нет сертификатов для подписи. Сайт видит только сертификаты из хранилища «Личное» текущего пользователя.';
-    } else if (state.activeCryptoStack === 'rutoken') {
-      hint = `Сертификатов: ${certificateCount}. Наличие закрытого ключа проверяется после ввода PIN.`;
-    } else {
-      hint = `Доступно сертификатов для подписи: ${certificateCount}.`;
-    }
-    countNode.textContent = state.pluginReady && skipped ? `${hint} ${skipped}` : hint;
+  if (!state.selectedCertificate && state.certificates.length === 1) {
+    state.selectedCertificate = state.certificates[0];
   }
-
-  if (button) {
-    button.disabled = !state.pluginReady || !certificateCount;
-    button.textContent = state.selectedCertificate
-      ? 'Выбрать другой сертификат'
-      : 'Выбрать сертификат';
-  }
+  if (getCertificateKey(state.selectedCertificate) !== previousKey) schedulePreview();
 }
 
-function syncSelectedCertificate({ announceMissing = false } = {}) {
-  if (!state.selectedCertificate) {
-    updateSelectedCertificateUi();
-    return;
-  }
-
-  const selectedKey = getCertificateKey(state.selectedCertificate);
-  const refreshed = state.certificates.find(
-    (certificate) => getCertificateKey(certificate) === selectedKey,
-  );
-  if (refreshed) {
-    state.selectedCertificate = refreshed;
-    updateSelectedCertificateUi();
-    return;
-  }
-
-  state.selectedCertificate = null;
-  updateSelectedCertificateUi();
-  if (announceMissing) {
-    setStatus('Ранее выбранный сертификат больше недоступен. Выберите сертификат заново.');
-  }
-}
-
-function renderEnvironmentStatusStrip() {
-  const root = document.getElementById('environmentStatusStrip');
-  if (!root) return;
-
-  const provider = getActiveProviderState();
-  const layout = CRYPTO_DIAGNOSTIC_LAYOUTS[state.activeCryptoStack] || [];
-  root.innerHTML = layout
-    .map(({ key, label }) => {
-      const diagnostic = provider?.diagnostics?.[key] || { state: 'pending', text: 'Проверка…' };
-      return `
-      <div class="environment-status-pill is-${escapeHtml(diagnostic.state)}">
-        <div class="environment-status-pill-head">
-          <span class="environment-status-pill-dot" aria-hidden="true"></span>
-          <span class="environment-status-pill-title">${escapeHtml(label)}</span>
-        </div>
-        <div class="environment-status-pill-value" title="${escapeHtml(diagnostic.text)}">${escapeHtml(diagnostic.text)}</div>
-      </div>
-    `;
-    })
-    .join('');
-}
-
-// The saved choice comes first: the markup always checks CryptoPro as the
+// The saved choice comes first: the markup always checks Rutoken as the
 // default, so reading the radio first would discard the user's choice.
 function getSavedCryptoStack() {
   try {
@@ -427,10 +367,18 @@ function getSavedCryptoStack() {
     // ignore storage issues
   }
   const fromDom = document.querySelector('input[name="cryptoStack"]:checked')?.value;
-  return CRYPTO_STACK_LABELS[fromDom] ? fromDom : 'cryptopro';
+  return CRYPTO_STACK_LABELS[fromDom] ? fromDom : 'rutoken';
 }
 
 function syncCryptoStackControls() {
+  document.querySelectorAll('[data-plugin-more]').forEach((toggle) => {
+    toggle.addEventListener('click', () => {
+      const mode = toggle.dataset.pluginMore;
+      pluginDetailsToggled.add(mode);
+      setPluginDetailsOpen(mode, toggle.getAttribute('aria-expanded') !== 'true');
+    });
+  });
+
   document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
     input.checked = input.value === state.activeCryptoStack;
   });
@@ -503,47 +451,565 @@ function syncActiveProviderState() {
   state.pluginReady = Boolean(provider?.ready);
   state.certificates = provider?.certificates || [];
   syncSelectedCertificate();
-  updateEnvironmentDiagnostics();
   updatePrimaryActionState();
 }
 
-function setUploadState(message, { empty = false } = {}) {
-  const node = document.getElementById('uploadState');
-  const card = document.getElementById('uploadCard');
-  node.textContent = message;
-  card?.classList.toggle('is-empty', empty);
+// --- Rendering -------------------------------------------------------------
+
+function capitalize(text) {
+  const value = String(text || '');
+  return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value;
 }
 
-function updatePrimaryActionState() {
-  const button = document.getElementById('signButton');
-  if (!button) return;
-  const canSign = Boolean(
-    state.uploadedPdfBase64
+function pluralize(count, one, few, many) {
+  const absolute = Math.abs(count) % 100;
+  const last = absolute % 10;
+  if (absolute > 10 && absolute < 20) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
+function formatFileSize(bytes) {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} МБ`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+}
+
+function describeDocument(documentState) {
+  const pages = documentState.facts.pageCount;
+  return `${formatFileSize(documentState.size)} · ${pages} ${pluralize(pages, 'страница', 'страницы', 'страниц')}`;
+}
+
+const pluginDetailsToggled = new Set();
+
+function setPluginDetailsOpen(mode, open) {
+  const toggle = document.querySelector(`[data-plugin-more="${mode}"]`);
+  toggle?.setAttribute('aria-expanded', String(open));
+  document.querySelector(`[data-plugin-diagnostics="${mode}"]`)?.classList.toggle('hidden', !open);
+}
+
+function renderPluginStep() {
+  for (const mode of Object.keys(CRYPTO_DIAGNOSTIC_LAYOUTS)) {
+    const provider = state.cryptoProviders[mode];
+    const isActive = mode === state.activeCryptoStack;
+    document
+      .querySelector(`[data-plugin-option="${mode}"]`)
+      ?.classList.toggle('is-selected', isActive);
+
+    const layout = CRYPTO_DIAGNOSTIC_LAYOUTS[mode];
+    const container = document.querySelector(`[data-plugin-diagnostics="${mode}"]`);
+    if (container) {
+      container.innerHTML = provider.checked
+        ? layout
+            .map(({ key, label, download }) => {
+              const diagnostic = provider.diagnostics[key];
+              const link =
+                download && diagnostic.state === 'error'
+                  ? `<a class="diagnostic-link" href="${download}" target="_blank" rel="noopener noreferrer"><img src="./assets/icons/download.svg" alt="" width="16" height="16" />Скачать</a>`
+                  : '';
+              return `
+                <div class="diagnostic is-${escapeHtml(diagnostic.state)}">
+                  <div class="diagnostic-copy">
+                    <b>${escapeHtml(label)}</b>
+                    <small>${escapeHtml(capitalize(diagnostic.text))}</small>
+                  </div>${link}
+                </div>`;
+            })
+            .join('')
+        : '<p class="step-copy">Не проверялся: выберите этот плагин, чтобы проверить его.</p>';
+    }
+
+    const states = layout.map(({ key }) => provider.diagnostics[key].state);
+    const failed = provider.checked && !provider.initializing && states.includes('error');
+    const badge = document.querySelector(`[data-plugin-badge="${mode}"]`);
+    if (badge) {
+      badge.textContent = `${states.filter((value) => value === 'ready').length}/${states.length}`;
+      badge.classList.toggle('hidden', !failed);
+    }
+    // A failed active plugin opens its details once, so the «Скачать» links
+    // are in sight; after that the user decides.
+    if (isActive && failed && !pluginDetailsToggled.has(mode)) setPluginDetailsOpen(mode, true);
+
+    const error = document.querySelector(`[data-plugin-error="${mode}"]`);
+    if (error) {
+      error.textContent = provider.error;
+      error.classList.toggle('hidden', !isActive || !provider.error);
+    }
+  }
+}
+
+let renderedCertificateList = '';
+
+function renderCertificateStep() {
+  const provider = getActiveProviderState();
+  const loading = byId('certificateLoading');
+  loading.classList.toggle('hidden', !provider.initializing);
+  byId('certificateLoadingText').textContent =
+    state.activeCryptoStack === 'rutoken'
+      ? 'Читаем Рутокен и загружаем сертификаты…'
+      : 'Проверяем КриптоПро и загружаем сертификаты…';
+
+  const countNode = byId('certificateCountHint');
+  const certificateCount = state.certificates.length;
+  // A filtered-out certificate must not look like a missing one.
+  const skipped = describeSkippedCertificates(getActiveProviderState()?.skippedCertificates);
+  let hint;
+  if (provider.initializing) {
+    hint = '';
+  } else if (!state.pluginReady) {
+    hint =
+      state.activeCryptoStack === 'cryptopro'
+        ? 'CryptoPro недоступен: установите или включите расширение и плагин либо выберите Рутокен. Подробности — в шаге 2.'
+        : 'Рутокен недоступен: проверьте расширение, плагин и подключение токена. Подробности — в шаге 2.';
+  } else if (!certificateCount) {
+    hint =
+      state.activeCryptoStack === 'rutoken'
+        ? 'Нет сертификатов для подписи. Сайт видит сертификаты категории «пользовательский» (USER) и без категории (UNSPEC) на подключённых токенах.'
+        : 'Нет сертификатов для подписи. Сайт видит только сертификаты из хранилища «Личное» текущего пользователя.';
+  } else if (state.activeCryptoStack === 'rutoken') {
+    hint =
+      'Сертификаты с подключённых Рутокенов. Наличие закрытого ключа проверяется после ввода PIN.';
+  } else {
+    hint = 'Сертификаты из хранилища «Личное» текущего пользователя.';
+  }
+  countNode.textContent = state.pluginReady && skipped ? `${hint} ${skipped}` : hint;
+  countNode.classList.toggle('hidden', !countNode.textContent);
+
+  const selectedKey = getCertificateKey(state.selectedCertificate);
+  const listKey = [
+    state.activeCryptoStack,
+    selectedKey,
+    ...state.certificates.map((certificate) => getCertificateKey(certificate)),
+  ].join('|');
+  const list = byId('certificateList');
+  const items = provider.initializing ? [] : state.certificates;
+  if (listKey !== renderedCertificateList || !items.length) {
+    list.innerHTML = items
+      .map((certificate, index) =>
+        renderCertificateOption(certificate, index, getCertificateKey(certificate) === selectedKey),
+      )
+      .join('');
+    renderedCertificateList = items.length ? listKey : '';
+  }
+}
+
+// Points are whole numbers, so a size typed in millimetres comes back
+// slightly off (70 mm is 198 pt, which is 69.85 mm). The shortest value in
+// millimetres that maps to the same points is shown instead.
+function mmFromPoints(points) {
+  const exact = Number(points) / POINTS_PER_MM;
+  for (const scale of [1, 10]) {
+    const rounded = Math.round(exact * scale) / scale;
+    if (Math.round(rounded * POINTS_PER_MM) === Number(points)) return rounded;
+  }
+  return Math.round(exact * 100) / 100;
+}
+
+function pointsFromMm(mm, [min, max]) {
+  return Math.min(max, Math.max(min, Math.round(Number(mm) * POINTS_PER_MM)));
+}
+
+function currentStampColor() {
+  const appearance = state.stampConfig?.appearance || {};
+  const border = normalizeColor(appearance.borderColor, '');
+  const text = normalizeColor(appearance.textColor, '');
+  return (
+    Object.entries(STAMP_COLORS).find(([, value]) => value === border && value === text)?.[0]
+    || null
+  );
+}
+
+function renderStampOccupancy() {
+  const appearance = state.stampConfig?.appearance || {};
+  const occupied = state.document
+    ? placement.occupiedPresets(state.document.facts, {
+        width: Number(appearance.width),
+        height: Number(appearance.height),
+      })
+    : new Set();
+  document.querySelectorAll('[data-stamp-position]').forEach((input) => {
+    const option = input.closest('.position-option');
+    const isOccupied = occupied.has(input.dataset.stampPosition);
+    option?.classList.toggle('is-occupied', isOccupied);
+    const label = placement.presets[input.dataset.stampPosition]?.label || '';
+    option?.setAttribute('title', isOccupied ? `${label} — здесь уже есть подпись` : label);
+  });
+  const hint = byId('stampPositionHint');
+  if (occupied.size === 4) {
+    hint.textContent =
+      'Все четыре места заняты подписями документа. Выберите место сами или задайте его в расширенных настройках.';
+  } else if (occupied.size) {
+    hint.textContent = 'Штрихом отмечены места, где в документе уже есть подписи.';
+  } else if (!state.selectedStampPosition) {
+    hint.textContent = 'Место штампа задано в расширенных настройках.';
+  } else {
+    hint.textContent = '';
+  }
+  hint.classList.toggle('hidden', !hint.textContent);
+  return occupied;
+}
+
+function renderStampControls() {
+  if (!state.stampConfig) return;
+  const color = currentStampColor();
+  document.querySelectorAll('input[name="stampColor"]').forEach((input) => {
+    input.checked = input.value === color;
+  });
+  const appearance = state.stampConfig.appearance;
+  for (const [id, value] of [
+    ['stampWidthMm', appearance.width],
+    ['stampHeightMm', appearance.height],
+  ]) {
+    const input = byId(id);
+    if (document.activeElement !== input) input.value = String(mmFromPoints(value));
+  }
+  updateStampPlacementUi();
+  renderStampOccupancy();
+}
+
+function setStepState(id, { active, locked = false }) {
+  const step = byId(id);
+  step.classList.toggle('is-active', active);
+  step.classList.toggle('is-muted', !active);
+  step.classList.toggle('is-locked', active && locked);
+  step.querySelectorAll('input, button, select').forEach((control) => {
+    if (control.id !== 'replaceFileButton') control.disabled = active && locked;
+  });
+}
+
+function renderDocumentStep() {
+  const uploaded = byId('uploadedFile');
+  const hasDocument = Boolean(state.document);
+  uploaded.classList.toggle('hidden', !hasDocument);
+  byId('documentHint').classList.toggle('hidden', hasDocument);
+  if (hasDocument) {
+    byId('uploadedFileName').textContent = state.document.name;
+    byId('uploadedFileName').title = state.document.name;
+    byId('uploadedFileMeta').textContent = describeDocument(state.document);
+  }
+  byId('replaceFileButton').disabled = signingWorkflow.active || Boolean(state.uploadingName);
+}
+
+function updateViewerFile() {
+  if (!state.document) return;
+  byId('viewerFileName').textContent = state.document.name;
+  byId('viewerFileName').title = state.document.name;
+  byId('viewerFileMeta').textContent = `PDF · ${describeDocument(state.document)}`;
+  const badge = byId('viewerBadge');
+  let text = '';
+  if (state.signed) text = 'Подписан';
+  else if (state.previewUrl) text = 'Штамп до подписи';
+  badge.textContent = text;
+  badge.classList.toggle('hidden', !text);
+  badge.classList.toggle('is-signed', state.signed);
+}
+
+function canSign() {
+  return Boolean(
+    state.document
+      && !state.uploadingName
+      && !state.signed
       && state.pluginReady
       && state.selectedCertificate
       && signingWorkflow.can('start'),
   );
-  button.disabled = !canSign;
-  button.setAttribute('aria-busy', String(signingWorkflow.active));
-  button.classList.toggle('is-disabled', !canSign);
-  updateSelectedCertificateUi();
 }
 
-function updateEnvironmentDiagnostics() {
-  renderEnvironmentStatusStrip();
+function updatePrimaryActionState() {
+  const button = byId('signButton');
+  if (!button) return;
+  const locked = signingWorkflow.active || state.signed;
+  const hasDocument = Boolean(state.document) || state.spike;
+  const provider = getActiveProviderState();
+  setStepState('pluginStep', { active: hasDocument, locked });
+  setStepState('certificateStep', {
+    active: hasDocument && (provider.checked || state.pluginReady),
+    locked,
+  });
+  setStepState('stampStep', {
+    active: hasDocument && state.pluginReady && Boolean(state.selectedCertificate),
+    locked,
+  });
+  renderDocumentStep();
+  renderPluginStep();
+  renderCertificateStep();
+  renderStampControls();
 
-  const activeLabel = document.getElementById('activePluginLabel');
-  if (activeLabel) {
-    activeLabel.textContent = `Активен ${getCryptoStackLabel()}`;
+  button.disabled = !canSign();
+  button.setAttribute('aria-busy', String(signingWorkflow.active));
+  if (!signingWorkflow.active) {
+    byId('signButtonLabel').textContent = state.signed ? 'Документ подписан' : 'Подписать';
+  }
+}
+
+function setSigningPhase(phase) {
+  const label = SIGNING_PHASE_LABELS[phase];
+  byId('signButtonLabel').textContent = label || (state.signed ? 'Документ подписан' : 'Подписать');
+  byId('signButton').querySelector('.button-spinner').classList.toggle('hidden', !label);
+}
+
+// --- Document upload -------------------------------------------------------
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать файл.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function setDropZoneState(mode, fileName = '') {
+  const zone = byId('dropZone');
+  zone.classList.toggle('is-dragging', mode === 'dragging');
+  zone.classList.toggle('is-loading', mode === 'loading');
+  zone.setAttribute('aria-busy', String(mode === 'loading'));
+  byId('dropIcon').classList.toggle('hidden', mode === 'loading');
+  byId('dropLoader').classList.toggle('hidden', mode !== 'loading');
+  byId('dropProgress').classList.toggle('hidden', mode !== 'loading');
+  byId('dropTitle').textContent =
+    mode === 'dragging'
+      ? 'Отпустите файл здесь'
+      : mode === 'loading'
+        ? 'Загружаем документ'
+        : 'Перетащите PDF сюда';
+  byId('dropSubtitle').textContent =
+    mode === 'loading' ? fileName : 'или выберите файл на компьютере';
+}
+
+async function uploadDocumentBytes(bytes, name) {
+  return apiClient.uploadDocument({
+    pdfBase64: await blobToBase64(new Blob([bytes], { type: 'application/pdf' })),
+    sourceName: name,
+  });
+}
+
+// The server keeps an upload for DOCUMENT_TTL_MS; an expired one is sent
+// again from the bytes kept in the tab and the request is repeated once.
+async function withStoredDocument(task) {
+  const current = state.document;
+  if (!current) throw new Error('Сначала загрузите PDF-документ для подписи.');
+  try {
+    return await task(current.id);
+  } catch (error) {
+    if (error?.code !== 'DOCUMENT_NOT_FOUND' || state.document !== current) throw error;
+    const uploaded = await uploadDocumentBytes(current.bytes, current.name);
+    current.id = uploaded.documentId;
+    return task(current.id);
+  }
+}
+
+function revokeUrl(url) {
+  if (url) URL.revokeObjectURL(url);
+}
+
+function showDocumentView() {
+  if (!state.document) {
+    previewUi.showEmpty();
+    return;
+  }
+  if (state.signed) return;
+  previewUi.showSource(state.previewUrl || state.sourceUrl);
+  updateViewerFile();
+}
+
+let uploadGeneration = 0;
+
+async function selectFile(file) {
+  if (!file) return;
+  if (signingWorkflow.active) {
+    showError('Идёт подписание', 'Дождитесь завершения текущей подписи и выберите файл снова.');
+    return;
+  }
+  const generation = ++uploadGeneration;
+  try {
+    await window.PdfSigningPdfUpload.validate(file);
+  } catch (error) {
+    showError('Файл не подходит', error.message);
+    return;
   }
 
-  updateSelectedCertificateUi();
+  // A replacement keeps the current document on screen until the new one
+  // is accepted; a failed one leaves everything as it was.
+  cancelPreview();
+  state.uploadingName = file.name;
+  if (state.document) setPreviewBusy(true, 'Загружаем документ…');
+  else setDropZoneState('loading', file.name);
+  updatePrimaryActionState();
+  let accepted = false;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const uploaded = await uploadDocumentBytes(bytes, file.name);
+    if (generation !== uploadGeneration) return;
+    const { documentId, ok: _ok, ...facts } = uploaded;
+    const maxSignatures = Number(state.stampConfig?.limits?.maxSignatures || 0);
+    if (maxSignatures && facts.signatureCount >= maxSignatures) {
+      throw new Error(
+        `В документе уже ${facts.signatureCount} ${pluralize(facts.signatureCount, 'подпись', 'подписи', 'подписей')}, `
+          + `а сервис добавляет подпись, только пока их меньше ${maxSignatures}.`,
+      );
+    }
+
+    revokeUrl(state.sourceUrl);
+    revokeUrl(state.previewUrl);
+    state.document = { id: documentId, name: file.name, size: file.size, bytes, facts };
+    state.sourceUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    state.previewUrl = null;
+    state.signed = false;
+    if (signingWorkflow.can('reset')) signingWorkflow.transition('reset');
+    previewUi.resetSigned(true);
+    preselectFreeStampPosition();
+    accepted = true;
+  } catch (error) {
+    if (generation !== uploadGeneration) return;
+    showError('Документ не принят', error.message);
+  } finally {
+    if (generation === uploadGeneration) {
+      state.uploadingName = null;
+      setDropZoneState('idle');
+      setPreviewBusy(false);
+      fileInput.value = '';
+      if (accepted) showDocumentView();
+      updatePrimaryActionState();
+      if (accepted) schedulePreview({ immediate: true });
+    }
+  }
 }
 
-function showSourceEmptyState(message = 'PDF ещё не загружен') {
-  previewUi.showEmpty(message);
-  updatePrimaryActionState();
+// The server reports the signature fields; the user places the stamp. The
+// first position free of them is offered, unless the advanced settings set a
+// placement of their own.
+function preselectFreeStampPosition() {
+  if (!state.selectedStampPosition) return;
+  const appearance = state.stampConfig.appearance;
+  const free = placement.firstFreePreset(
+    placement.occupiedPresets(state.document.facts, {
+      width: Number(appearance.width),
+      height: Number(appearance.height),
+    }),
+  );
+  if (free) placementController.apply(free);
 }
+
+// --- Server preview --------------------------------------------------------
+
+let previewTimer = null;
+let previewController = null;
+const certificateBase64Cache = new Map();
+
+function browserLocalTime(date = new Date()) {
+  const pad = (value) => String(Math.abs(value)).padStart(2, '0');
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    + `${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`
+  );
+}
+
+async function certificateBase64For(certificate) {
+  const key = `${state.activeCryptoStack}:${getCertificateKey(certificate)}`;
+  if (!certificateBase64Cache.has(key)) {
+    const exported = certificate.certificateBase64
+      ? Promise.resolve(certificate.certificateBase64)
+      : cryptoProAdapter.exportCertificate(state.cryptoProviders.cryptopro.client, certificate);
+    certificateBase64Cache.set(
+      key,
+      exported.catch((error) => {
+        certificateBase64Cache.delete(key);
+        throw error;
+      }),
+    );
+  }
+  return certificateBase64Cache.get(key);
+}
+
+function setPreviewBusy(busy, text = 'Обновляем превью…') {
+  byId('previewBusyText').textContent = text;
+  byId('previewBusy').classList.toggle('hidden', !busy);
+}
+
+function cancelPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = null;
+  previewController?.abort();
+  previewController = null;
+  setPreviewBusy(false);
+}
+
+// The preview is the stamped PDF the user would sign, prepared by the
+// server; it is requested again 0.5 s after the last change, and a stale
+// request is cancelled.
+function schedulePreview({ immediate = false } = {}) {
+  cancelPreview();
+  if (!state.document || state.signed || state.uploadingName || signingWorkflow.active) return;
+  if (!state.pluginReady || !state.selectedCertificate) {
+    if (state.previewUrl) {
+      revokeUrl(state.previewUrl);
+      state.previewUrl = null;
+      showDocumentView();
+    }
+    return;
+  }
+  setPreviewBusy(true);
+  previewTimer = setTimeout(runPreview, immediate ? 0 : PREVIEW_DELAY_MS);
+}
+
+async function runPreview() {
+  previewTimer = null;
+  const controller = new AbortController();
+  previewController = controller;
+  try {
+    const certificateBase64 = await certificateBase64For(state.selectedCertificate);
+    if (controller.signal.aborted) return;
+    const blob = await withStoredDocument((documentId) =>
+      apiClient.preview(
+        {
+          documentId,
+          localTime: browserLocalTime(),
+          stampConfig: state.stampConfig,
+          ...(state.selectedStampPosition
+            ? { requestedStampPosition: state.selectedStampPosition }
+            : {}),
+          signer: { certificateBase64 },
+        },
+        { signal: controller.signal },
+      ),
+    );
+    if (controller.signal.aborted) return;
+    revokeUrl(state.previewUrl);
+    state.previewUrl = URL.createObjectURL(blob);
+    showDocumentView();
+  } catch (error) {
+    if (controller.signal.aborted || error?.name === 'AbortError') return;
+    showError('Не удалось обновить превью', describeCryptoError(error));
+  } finally {
+    if (previewController === controller) {
+      previewController = null;
+      setPreviewBusy(false);
+    }
+  }
+}
+
+function handleResultExpired() {
+  state.signed = false;
+  if (signingWorkflow.can('reset')) signingWorkflow.transition('reset');
+  showDocumentView();
+  updatePrimaryActionState();
+  showError(
+    'Срок хранения истёк',
+    'Подписанный файл удалён с сервера через 15 минут. Скачайте результат сразу после подписи или подпишите документ заново.',
+  );
+  schedulePreview({ immediate: true });
+}
+
+// --- Stamp configuration ---------------------------------------------------
 
 async function fetchStampConfig() {
   const data = await apiClient.loadStampConfig();
@@ -552,7 +1018,7 @@ async function fetchStampConfig() {
   state.selectedStampPosition = getStampPlacementPresetKey(state.stampConfig, {
     preferSelected: false,
   });
-  updateStampPlacementUi();
+  renderStampControls();
   return data;
 }
 
@@ -562,220 +1028,12 @@ async function fetchAvailableFonts() {
   return data;
 }
 
-function showPdf(url, metaText) {
-  previewUi.showSource(url, state.uploadedPdfName, metaText);
-  updatePrimaryActionState();
-}
-
-async function boot() {
-  state.activeCryptoStack = getSavedCryptoStack();
-  syncCryptoStackControls();
-  cryptoEnvironments.rutoken.bindRefreshEvents(() => {
-    requestRutokenEnvironmentRefresh({ silentStatus: true });
-  });
-
-  await Promise.all([fetchStampConfig(), fetchAvailableFonts()]);
-  migrateLegacyStampFontReferences();
-  showSourceEmptyState();
-  setUploadState('PDF ещё не выбран.', { empty: true });
-  await initActiveCryptoStack({ force: true });
-}
-
-function revokeUploadedPdfObjectUrl() {
-  if (state.uploadedPdfObjectUrl) {
-    URL.revokeObjectURL(state.uploadedPdfObjectUrl);
-    state.uploadedPdfObjectUrl = null;
-  }
-}
-
-function resetSignedPdfPreview() {
-  previewUi.resetSigned(Boolean(state.uploadedPdfBase64));
-  updatePrimaryActionState();
-}
-
-let cryptoProInitialization = null;
-
-function stopCryptoProInitialization() {
-  cryptoProInitialization?.abort();
-  cryptoProInitialization = null;
-}
-
-async function initCryptoPro() {
-  const provider = state.cryptoProviders.cryptopro;
-  provider.checked = true;
-  stopCryptoProInitialization();
-  const initialization = new AbortController();
-  cryptoProInitialization = initialization;
+function dropLegacyStampSettings() {
   try {
-    Object.assign(
-      provider,
-      await cryptoEnvironments.cryptopro.initialize({
-        signal: initialization.signal,
-      }),
-    );
-    if (state.activeCryptoStack === 'cryptopro') {
-      syncActiveProviderState();
-      setStatus('CryptoPro готов. Можно выбрать сертификат и подписать документ.');
-    }
-  } catch (error) {
-    if (initialization.signal.aborted) return;
-    provider.ready = false;
-    provider.certificates = [];
-    provider.skippedCertificates = {};
-    provider.client = null;
-    if (state.activeCryptoStack === 'cryptopro') {
-      syncActiveProviderState();
-      const details = cryptoEnvironments.cryptopro.describeError(error);
-      setStatus(`Не удалось инициализировать CryptoPro: ${details}`);
-    }
-  } finally {
-    if (cryptoProInitialization === initialization) cryptoProInitialization = null;
+    window.localStorage.removeItem(LEGACY_STAMP_CONFIG_STORAGE_KEY);
+  } catch (_error) {
+    // ignore storage issues
   }
-}
-
-let rutokenInitialization = null;
-
-function initRutoken() {
-  if (!rutokenInitialization) {
-    rutokenInitialization = runRutokenInitialization().finally(() => {
-      rutokenInitialization = null;
-    });
-  }
-  return rutokenInitialization;
-}
-
-async function runRutokenInitialization() {
-  const environment = cryptoEnvironments.rutoken;
-  const provider = state.cryptoProviders.rutoken;
-  provider.checked = true;
-  try {
-    applyRutokenSnapshot(await environment.initialize());
-  } catch (error) {
-    provider.ready = false;
-    provider.certificates = [];
-    provider.skippedCertificates = {};
-    provider.client = null;
-    if (state.activeCryptoStack === 'rutoken') {
-      syncActiveProviderState();
-      setStatus(
-        `Не удалось инициализировать Рутокен: ${environment.describeError(error)}${
-          // The browser adds an extension only to pages loaded after it started.
-          environment.isExtensionMissing()
-            ? ' Если расширение установлено, перезагрузите страницу.'
-            : ''
-        }`,
-      );
-    }
-  }
-}
-
-async function initActiveCryptoStack({ force = false } = {}) {
-  const provider = getActiveProviderState();
-  if (!force && provider?.ready) {
-    syncActiveProviderState();
-    if (state.activeCryptoStack === 'rutoken') {
-      await withOperationalCryptoBusyOverlay('Проверяю состояние Рутокена…', () =>
-        requestRutokenEnvironmentRefresh({ silentStatus: true }),
-      );
-    }
-    setStatus(`Активен ${getCryptoStackLabel()}. Можно выбрать сертификат и подписать документ.`);
-    return;
-  }
-
-  syncActiveProviderState();
-  setStatus(`Проверяю расширение и плагин ${getCryptoStackLabel()}…`);
-
-  if (state.activeCryptoStack === 'rutoken') {
-    await initRutoken();
-    return;
-  }
-
-  await initCryptoPro();
-}
-
-async function switchCryptoStack(mode) {
-  if (!CRYPTO_STACK_LABELS[mode] || mode === state.activeCryptoStack) {
-    return;
-  }
-  if (state.activeCryptoStack === 'cryptopro') {
-    stopCryptoProInitialization();
-  }
-  state.activeCryptoStack = mode;
-  state.selectedCertificate = null;
-  syncCryptoStackControls();
-  syncActiveProviderState();
-  await initActiveCryptoStack({ force: true });
-}
-
-async function signPreparedContentRutoken(selectedCertificate, contentToSignBase64) {
-  return withOperationalCryptoBusyOverlay('Рутокен подписывает данные…', async () => {
-    const plugin = state.cryptoProviders.rutoken.client;
-    if (!plugin) {
-      throw new Error('Рутокен плагин не готов.');
-    }
-    return rutokenAdapter.sign(plugin, selectedCertificate, contentToSignBase64);
-  });
-}
-
-async function ensureRutokenLogin(deviceId) {
-  const plugin = state.cryptoProviders.rutoken.client;
-  if (!plugin) {
-    throw new Error('Рутокен плагин не готов.');
-  }
-  rutokenAdapter.assertSupportedAlgorithm(state.selectedCertificate);
-
-  let errorMessage = '';
-  while (true) {
-    let pin = '';
-    let loginError = null;
-    try {
-      pin = await dialogManager.openPin({
-        title: 'Рутокен не запрашивает PIN сам. Введите PIN-код токена, чтобы продолжить подпись.',
-        errorMessage,
-      });
-      await withOperationalCryptoBusyOverlay(
-        'Проверяю PIN-код на Рутокене…',
-        () => plugin.login(deviceId, pin),
-        { mode: 'rutoken' },
-      );
-      break;
-    } catch (error) {
-      if (error?.code === 'USER_CANCELLED') {
-        throw error;
-      }
-      if (rutokenAdapter.isAlreadyLoggedInError(error, plugin)) {
-        break;
-      }
-      loginError = error;
-    } finally {
-      pin = '';
-      document.querySelectorAll('[data-sensitive-input]').forEach((input) => {
-        input.value = '';
-      });
-    }
-    const message = rutokenAdapter.getErrorMessage(loginError, plugin);
-    const retriesLeft = await rutokenAdapter.getPinRetriesLeft(plugin, deviceId);
-    const retriesSuffix = Number.isFinite(Number(retriesLeft))
-      ? ` Осталось попыток: ${retriesLeft}.`
-      : '';
-    errorMessage = `Не удалось авторизоваться: ${message}.${retriesSuffix}`;
-  }
-  await withOperationalCryptoBusyOverlay(
-    'Проверяю закрытый ключ на Рутокене…',
-    () => rutokenAdapter.assertPrivateKeyAvailable(plugin, state.selectedCertificate),
-    { mode: 'rutoken' },
-  );
-}
-
-async function sha256HexFromBase64(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  const digest = await window.crypto.subtle.digest('SHA-256', bytes);
-  bytes.fill(0);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function migrateLegacyStampFontReferences() {
@@ -804,6 +1062,25 @@ function migrateLegacyStampFontReferences() {
   if (changed && saved) {
     stampConfigStore.save(state.stampConfig);
   }
+}
+
+function setStampColor(name) {
+  const color = STAMP_COLORS[name];
+  if (!color) return;
+  const draft = ensureStampConfigShape(state.stampConfig);
+  draft.appearance.borderColor = color;
+  draft.appearance.textColor = color;
+  state.stampConfig = draft;
+  schedulePreview();
+}
+
+function setStampSize(key, input, limits) {
+  if (input.value === '' || !Number.isFinite(Number(input.value))) return;
+  const draft = ensureStampConfigShape(state.stampConfig);
+  draft.appearance[key] = pointsFromMm(input.value, limits);
+  state.stampConfig = draft;
+  renderStampOccupancy();
+  schedulePreview();
 }
 
 function normalizeColor(value, fallback = '#000000') {
@@ -1537,9 +1814,8 @@ function openStampSettingsDialog() {
         `${JSON.stringify(state.stampConfig, null, 2)}\n`;
       setStampSettingsError(root);
       updateStampPlacementUi();
-      setStatus(
-        'Персональные настройки штампа сброшены. Сейчас используются серверные значения по умолчанию.',
-      );
+      renderStampControls();
+      schedulePreview();
     });
 
     save.addEventListener('click', async () => {
@@ -1588,65 +1864,246 @@ async function signPreparedContent(selectedCertificate, contentToSignBase64) {
   });
 }
 
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const base64 = result.includes(',') ? result.split(',')[1] : result;
-      resolve(base64);
-    };
-    reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать файл.'));
-    reader.readAsDataURL(file);
+async function signPreparedContentRutoken(selectedCertificate, contentToSignBase64) {
+  return withOperationalCryptoBusyOverlay('Рутокен подписывает данные…', async () => {
+    const plugin = state.cryptoProviders.rutoken.client;
+    if (!plugin) {
+      throw new Error('Рутокен плагин не готов.');
+    }
+    return rutokenAdapter.sign(plugin, selectedCertificate, contentToSignBase64);
   });
 }
 
-async function exportSelectedCertificateBase64(certificate) {
-  if (certificate.certificateBase64) return certificate.certificateBase64;
-  return cryptoProAdapter.exportCertificate(state.cryptoProviders.cryptopro.client, certificate);
+async function ensureRutokenLogin(deviceId) {
+  const plugin = state.cryptoProviders.rutoken.client;
+  if (!plugin) {
+    throw new Error('Рутокен плагин не готов.');
+  }
+  rutokenAdapter.assertSupportedAlgorithm(state.selectedCertificate);
+
+  let errorMessage = '';
+  while (true) {
+    let pin = '';
+    let loginError = null;
+    try {
+      pin = await dialogManager.openPin({
+        title: 'Рутокен не запрашивает PIN сам. Введите PIN-код токена, чтобы продолжить подпись.',
+        errorMessage,
+      });
+      await withOperationalCryptoBusyOverlay(
+        'Проверяю PIN-код на Рутокене…',
+        () => plugin.login(deviceId, pin),
+        { mode: 'rutoken' },
+      );
+      break;
+    } catch (error) {
+      if (error?.code === 'USER_CANCELLED') {
+        throw error;
+      }
+      if (rutokenAdapter.isAlreadyLoggedInError(error, plugin)) {
+        break;
+      }
+      loginError = error;
+    } finally {
+      pin = '';
+      document.querySelectorAll('[data-sensitive-input]').forEach((input) => {
+        input.value = '';
+      });
+    }
+    const message = rutokenAdapter.getErrorMessage(loginError, plugin);
+    const retriesLeft = await rutokenAdapter.getPinRetriesLeft(plugin, deviceId);
+    const retriesSuffix = Number.isFinite(Number(retriesLeft))
+      ? ` Осталось попыток: ${retriesLeft}.`
+      : '';
+    errorMessage = `Не удалось авторизоваться: ${message}.${retriesSuffix}`;
+  }
+  await withOperationalCryptoBusyOverlay(
+    'Проверяю закрытый ключ на Рутокене…',
+    () => rutokenAdapter.assertPrivateKeyAvailable(plugin, state.selectedCertificate),
+    { mode: 'rutoken' },
+  );
 }
 
-async function prepareAndSign() {
-  return signingOrchestrator.run();
+// The digest shown in the confirmation is of the bytes the server holds.
+async function sha256HexOfDocument() {
+  const bytes = new Uint8Array(state.document.bytes);
+  const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+  bytes.fill(0);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-document.getElementById('pdfUpload').addEventListener('change', async (event) => {
-  const file = event.target.files?.[0];
-  if (!file) return;
-  if (signingWorkflow.active) {
-    setStatus('Дождитесь завершения текущей операции подписи.');
-    event.target.value = '';
+// --- Provider initialization ----------------------------------------------
+
+let cryptoProInitialization = null;
+
+function stopCryptoProInitialization() {
+  cryptoProInitialization?.abort();
+  cryptoProInitialization = null;
+  state.cryptoProviders.cryptopro.initializing = false;
+}
+
+async function initCryptoPro() {
+  const provider = state.cryptoProviders.cryptopro;
+  provider.checked = true;
+  stopCryptoProInitialization();
+  const initialization = new AbortController();
+  cryptoProInitialization = initialization;
+  provider.initializing = true;
+  provider.error = '';
+  updatePrimaryActionState();
+  try {
+    Object.assign(
+      provider,
+      await cryptoEnvironments.cryptopro.initialize({
+        signal: initialization.signal,
+      }),
+    );
+  } catch (error) {
+    if (initialization.signal.aborted) return;
+    provider.ready = false;
+    provider.certificates = [];
+    provider.skippedCertificates = {};
+    provider.client = null;
+    provider.error = `Не удалось инициализировать CryptoPro: ${cryptoEnvironments.cryptopro.describeError(error)}`;
+  } finally {
+    if (cryptoProInitialization === initialization) {
+      cryptoProInitialization = null;
+      provider.initializing = false;
+      if (state.activeCryptoStack === 'cryptopro') syncActiveProviderState();
+    }
+  }
+}
+
+let rutokenInitialization = null;
+
+function initRutoken() {
+  if (!rutokenInitialization) {
+    rutokenInitialization = runRutokenInitialization().finally(() => {
+      rutokenInitialization = null;
+    });
+  }
+  return rutokenInitialization;
+}
+
+async function runRutokenInitialization() {
+  const environment = cryptoEnvironments.rutoken;
+  const provider = state.cryptoProviders.rutoken;
+  provider.checked = true;
+  provider.initializing = true;
+  provider.error = '';
+  updatePrimaryActionState();
+  try {
+    const snapshot = await environment.initialize();
+    provider.initializing = false;
+    applyRutokenSnapshot(snapshot);
+  } catch (error) {
+    provider.ready = false;
+    provider.certificates = [];
+    provider.skippedCertificates = {};
+    provider.client = null;
+    provider.error = `Не удалось инициализировать Рутокен: ${environment.describeError(error)}${
+      // The browser adds an extension only to pages loaded after it started.
+      environment.isExtensionMissing()
+        ? ' Если расширение установлено, перезагрузите страницу.'
+        : ''
+    }`;
+  } finally {
+    provider.initializing = false;
+    if (state.activeCryptoStack === 'rutoken') syncActiveProviderState();
+  }
+}
+
+async function initActiveCryptoStack({ force = false } = {}) {
+  const provider = getActiveProviderState();
+  if (!force && provider?.ready) {
+    syncActiveProviderState();
+    if (state.activeCryptoStack === 'rutoken') {
+      await withOperationalCryptoBusyOverlay('Читается состояние Рутокена…', () =>
+        requestRutokenEnvironmentRefresh(),
+      );
+    }
     return;
   }
-  try {
-    await window.PdfSigningPdfUpload.validate(file);
-    revokeUploadedPdfObjectUrl();
-    state.uploadedPdfBase64 = await fileToBase64(file);
-    state.uploadedPdfName = file.name;
-    state.uploadedPdfObjectUrl = URL.createObjectURL(file);
-    signingWorkflow.transition('reset');
-    resetSignedPdfPreview();
-    showPdf(state.uploadedPdfObjectUrl, `${file.name} · ${Math.round(file.size / 1024)} KB`);
-    setUploadState(`${file.name} · PDF документ · ${Math.round(file.size / 1024)} КБ`);
-    setStatus('PDF загружен. Теперь можно выбрать сертификат и подписать документ.');
-  } catch (error) {
-    setStatus(`Ошибка загрузки PDF: ${error.message}`);
-    event.target.value = '';
+
+  syncActiveProviderState();
+  if (state.activeCryptoStack === 'rutoken') {
+    await initRutoken();
+    return;
   }
+  await initCryptoPro();
+}
+
+async function switchCryptoStack(mode) {
+  if (!CRYPTO_STACK_LABELS[mode] || mode === state.activeCryptoStack) {
+    return;
+  }
+  if (state.activeCryptoStack === 'cryptopro') {
+    stopCryptoProInitialization();
+  }
+  state.activeCryptoStack = mode;
+  state.selectedCertificate = null;
+  syncCryptoStackControls();
+  syncActiveProviderState();
+  schedulePreview();
+  await initActiveCryptoStack({ force: true });
+}
+
+async function boot() {
+  state.activeCryptoStack = getSavedCryptoStack();
+  syncCryptoStackControls();
+  dropLegacyStampSettings();
+  cryptoEnvironments.rutoken.bindRefreshEvents(() => {
+    requestRutokenEnvironmentRefresh();
+  });
+
+  await Promise.all([fetchStampConfig(), fetchAvailableFonts()]);
+  migrateLegacyStampFontReferences();
+  previewUi.showEmpty();
+  updatePrimaryActionState();
+  await initActiveCryptoStack({ force: true });
+}
+
+// --- Events ----------------------------------------------------------------
+
+const dropZone = byId('dropZone');
+const fileInput = byId('pdfUpload');
+
+function openFilePicker() {
+  if (!state.uploadingName && !signingWorkflow.active) fileInput.click();
+}
+
+fileInput.addEventListener('change', (event) => {
+  selectFile(event.target.files?.[0]);
 });
 
-document.querySelectorAll('[data-upload-proxy]').forEach((input) => {
-  input.addEventListener('change', (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const realInput = document.getElementById('pdfUpload');
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    realInput.files = transfer.files;
-    realInput.dispatchEvent(new Event('change', { bubbles: true }));
-    event.target.value = '';
-  });
+dropZone.addEventListener('click', openFilePicker);
+dropZone.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    openFilePicker();
+  }
 });
+dropZone.addEventListener('dragenter', (event) => {
+  event.preventDefault();
+  if (!state.uploadingName) setDropZoneState('dragging');
+});
+dropZone.addEventListener('dragleave', (event) => {
+  if (!dropZone.contains(event.relatedTarget) && !state.uploadingName) setDropZoneState('idle');
+});
+
+// A PDF dropped anywhere on the page is taken as the document instead of
+// the browser opening it in place of the page.
+document.addEventListener('dragover', (event) => {
+  event.preventDefault();
+});
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  if (!state.uploadingName) setDropZoneState('idle');
+  const file = event.dataTransfer?.files?.[0];
+  if (file && !state.uploadingName) selectFile(file);
+});
+
+byId('replaceFileButton').addEventListener('click', openFilePicker);
 
 document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
   input.addEventListener('change', async (event) => {
@@ -1656,85 +2113,93 @@ document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
     try {
       await switchCryptoStack(event.target.value);
     } catch (error) {
-      setStatus(`Ошибка переключения криптоплагина: ${error.message}`);
+      showError('Не удалось переключить плагин', error.message);
     }
   });
 });
 
-document.getElementById('chooseCertificateButton').addEventListener('click', async () => {
-  const button = document.getElementById('chooseCertificateButton');
-  button.disabled = true;
+byId('certificateList').addEventListener('change', (event) => {
+  const input = event.target.closest('input[name="certificate"]');
+  if (!input) return;
+  state.selectedCertificate = state.certificates[Number(input.value)] || null;
+  updatePrimaryActionState();
+  schedulePreview({ immediate: true });
+});
+
+document.querySelectorAll('input[name="stampColor"]').forEach((input) => {
+  input.addEventListener('change', () => setStampColor(input.value));
+});
+
+document.querySelectorAll('[data-stamp-position]').forEach((input) => {
+  input.addEventListener('change', () => {
+    placementController.apply(input.dataset.stampPosition);
+    renderStampOccupancy();
+    schedulePreview();
+  });
+});
+
+for (const [id, key, limits] of [
+  ['stampWidthMm', 'width', STAMP_WIDTH_LIMITS],
+  ['stampHeightMm', 'height', STAMP_HEIGHT_LIMITS],
+]) {
+  const input = byId(id);
+  input.addEventListener('input', () => setStampSize(key, input, limits));
+  input.addEventListener('change', () => {
+    input.value = String(mmFromPoints(state.stampConfig.appearance[key]));
+  });
+}
+
+byId('signButton').addEventListener('click', async () => {
+  if (!canSign()) return;
+  cancelPreview();
   try {
-    if (state.activeCryptoStack === 'rutoken') {
-      await withOperationalCryptoBusyOverlay('Читаю состояние Рутокена…', () =>
-        requestRutokenEnvironmentRefresh({ silentStatus: true }),
-      );
-    }
-    const selectedCertificate = await dialogManager.openCertificate(
-      state.certificates,
-      state.selectedCertificate,
-    );
-    state.selectedCertificate = selectedCertificate;
-    updatePrimaryActionState();
-    setStatus(`Сертификат выбран: ${selectedCertificate.label}. Теперь можно запускать подпись.`);
+    await signingOrchestrator.run();
   } catch (error) {
-    if (error?.code === 'USER_CANCELLED') {
-      setStatus('Выбор сертификата отменён.');
-    } else {
-      setStatus(`Ошибка выбора сертификата: ${error.message}`);
+    if (error?.code !== 'USER_CANCELLED') {
+      showError('Не удалось подписать документ', describeCryptoError(error));
     }
   } finally {
-    updateSelectedCertificateUi();
+    updatePrimaryActionState();
+    if (!state.signed) schedulePreview({ immediate: true });
   }
 });
 
-document.getElementById('signButton').addEventListener('click', async () => {
-  const button = document.getElementById('signButton');
-  button.disabled = true;
-  try {
-    await prepareAndSign();
-  } catch (error) {
-    if (error?.code === 'USER_CANCELLED') {
-      setStatus('Подписание отменено. Файл не изменён.');
-    } else {
-      setStatus(`Ошибка: ${describeCryptoError(error)}`);
-    }
-  } finally {
-    updatePrimaryActionState();
-  }
-});
-
-document.getElementById('resultInfoToggle').addEventListener('click', () => {
+byId('resultInfoToggle').addEventListener('click', () => {
   previewUi.toggleDetails();
 });
+byId('resultInfoButton').addEventListener('click', () => previewUi.openResult());
+byId('resultDownloadButton').addEventListener('click', () => previewUi.download());
+byId('resultShareButton').addEventListener('click', () => previewUi.share());
+byId('shareResultButton').addEventListener('click', () => previewUi.share());
+byId('closeResultButton').addEventListener('click', () => previewUi.closeResult());
+byId('resultDialog').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) previewUi.closeResult();
+});
+byId('closeErrorButton').addEventListener('click', closeError);
+byId('errorDialog').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) closeError();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (!byId('errorDialog').classList.contains('hidden')) closeError();
+  else if (!byId('resultDialog').classList.contains('hidden')) previewUi.closeResult();
+});
 
-document.getElementById('stampSettingsButton').addEventListener('click', async () => {
-  const button = document.getElementById('stampSettingsButton');
+byId('stampSettingsButton').addEventListener('click', async () => {
+  const button = byId('stampSettingsButton');
   button.disabled = true;
   try {
-    await Promise.all([fetchStampConfig(), fetchAvailableFonts()]);
+    await fetchAvailableFonts();
     await openStampSettingsDialog();
-    setStatus(
-      'Персональные настройки штампа сохранены в этом браузере. Следующая подготовка PDF возьмёт новые параметры.',
-    );
   } catch (error) {
-    if (error?.code === 'USER_CANCELLED') {
-      setStatus('Окно настройки штампа закрыто.');
-    } else {
-      setStatus(`Ошибка: ${error.message}`);
+    if (error?.code !== 'USER_CANCELLED') {
+      showError('Настройки штампа', error.message);
     }
   } finally {
     button.disabled = false;
+    updatePrimaryActionState();
+    schedulePreview({ immediate: true });
   }
-});
-
-document.querySelectorAll('[data-stamp-position]').forEach((button) => {
-  button.addEventListener('click', () => {
-    applyStampPlacementPreset(button.dataset.stampPosition);
-    setStatus(
-      `Положение штампа обновлено: ${STAMP_POSITION_PRESETS[button.dataset.stampPosition]?.label || 'выбрано'}.`,
-    );
-  });
 });
 
 // The CAdES-BES provider spike (spikes/001-cades-bes-provider-capability/)
@@ -1766,8 +2231,12 @@ async function startCadesBesSpikeOnRequest() {
     rutokenAlgorithm: (certificate) => rutokenAdapter.assertSupportedAlgorithm(certificate),
     withBusy: (message, task) => withOperationalCryptoBusyOverlay(message, task),
   });
+  // The panel needs room below the two panels, so the page scrolls.
+  document.body.classList.add('has-spike');
+  state.spike = true;
+  updatePrimaryActionState();
   window.PdfSigningCadesBesSpikePanel.mount(document, {
-    anchor: document.querySelector('.diagnostics-card'),
+    anchor: document.querySelector('.layout'),
     describeError: describeCryptoError,
     getProviderLabel: () => getCryptoStackLabel(),
     runner,
@@ -1775,10 +2244,9 @@ async function startCadesBesSpikeOnRequest() {
 }
 
 boot().catch((error) => {
-  document.getElementById('docMeta').textContent = `Ошибка загрузки: ${error.message}`;
-  setStatus(`Ошибка запуска страницы: ${error.message}`);
+  showError('Страница не загрузилась', error.message);
 });
 
 startCadesBesSpikeOnRequest().catch((error) => {
-  setStatus(`Панель проверки CAdES-BES не загрузилась: ${error.message}`);
+  showError('Панель проверки CAdES-BES не загрузилась', error.message);
 });

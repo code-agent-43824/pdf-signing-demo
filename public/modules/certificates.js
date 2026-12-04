@@ -110,6 +110,35 @@
     return parts.length ? `Не показаны: ${parts.join(', ')}.` : '';
   }
 
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+  }
+
+  // One choice of the inline certificate list: the adapters offer only
+  // certificates that are valid now and may sign.
+  function renderCertificateOption(certificate, index, isSelected) {
+    const name = certificate.commonName || certificate.label || '—';
+    const issuer = certificate.issuerLabel || certificate.issuerName || '—';
+    const note =
+      certificate.category === 'unspec'
+        ? '<small class="certificate-note">Категория на токене не указана (UNSPEC)</small>'
+        : '';
+    return `
+      <label class="certificate-option">
+        <input class="sr-only" type="radio" name="certificate" value="${index}"${isSelected ? ' checked' : ''} />
+        <span class="radio" aria-hidden="true"></span>
+        <span class="certificate-copy">
+          <b title="${escapeHtml(name)}">${escapeHtml(name)}</b>
+          <small title="${escapeHtml(issuer)}">Издатель: ${escapeHtml(issuer)}</small>
+          <small>Действует до ${escapeHtml(formatCertificateDate(certificate.validToDate))}</small>${note}
+        </span>
+      </label>`;
+  }
+
   root.PdfSigningCertificates = Object.freeze({
     collectKeyUsageTokens,
     createSkippedCounter,
@@ -120,5 +149,6 @@
     isCertificateDateWindowValid,
     isSigningKeyUsageAllowed,
     parseDistinguishedName,
+    renderCertificateOption,
   });
 })(window);

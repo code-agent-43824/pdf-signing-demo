@@ -7,11 +7,15 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 test('PDF preview has no decorative controls or fictitious page and zoom values', () => {
   const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
-  const viewer = html.match(/<div class="viewer-shell">([\s\S]*?)<\/section>/)?.[1] || '';
-  assert.match(viewer, /id="viewerFileName"/);
-  assert.match(viewer, /id="sourcePdf"/);
-  assert.match(viewer, /id="signedPdf"/);
-  assert.doesNotMatch(viewer, /<button|viewer-tool|viewer-burger|1 \/ 1|100%|PDF preview/);
+  const viewer = html.match(/<section class="viewer"[^>]*>([\s\S]*?)<\/section>/)?.[1] || '';
+  const document = viewer.match(/<div id="documentPreview"[\s\S]*/)?.[0] || '';
+  assert.match(document, /id="viewerFileName"/);
+  assert.match(document, /id="sourcePdf"/);
+  assert.match(document, /id="signedPdf"/);
+  // The browser's own PDF viewer pages and zooms; the page adds no controls
+  // of its own over the document, only the result actions above it.
+  assert.doesNotMatch(document, /<button|<a\b|viewer-tool|viewer-burger|1 \/ 1|100%|PDF preview/);
+  assert.doesNotMatch(viewer, /1 \/ 1|100%|zoom|Масштаб/i);
 });
 
 test('UI separates integrity, trust and qualified status without false success claim', () => {
@@ -19,10 +23,6 @@ test('UI separates integrity, trust and qualified status without false success c
   const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
   const previewUi = fs.readFileSync(
     path.join(PROJECT_ROOT, 'public', 'modules', 'preview-ui.js'),
-    'utf8',
-  );
-  const orchestrator = fs.readFileSync(
-    path.join(PROJECT_ROOT, 'public', 'modules', 'signing-orchestrator.js'),
     'utf8',
   );
   const cryptoProAdapter = fs.readFileSync(
@@ -51,7 +51,7 @@ test('UI separates integrity, trust and qualified status without false success c
   assert.match(previewUi, /verification\?\.trust\?\.status !== 'not_checked'/);
   assert.match(previewUi, /verification\?\.qualified\?\.status !== 'not_checked'/);
   assert.match(previewUi, /downloadLink\.href = completeData\.downloadUrl/);
-  assert.match(orchestrator, /можно просматривать и скачивать несколько раз/);
+  assert.match(previewUi, /можно просматривать и скачивать несколько раз/);
   assert.match(previewUi, /setDetailsExpanded\(false\)/);
   assert.match(app, /resultInfoToggle.*addEventListener\('click'/s);
   assert.match(previewUi, /Цепочка доверия, срок, отзыв и назначение ключа не проверялись/);

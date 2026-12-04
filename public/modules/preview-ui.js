@@ -46,11 +46,19 @@
     return resultExpiresAt;
   }
 
+  function formatClock(date) {
+    return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // The viewer, the signed result and the result popup. A result is a
+  // capability URL valid until `resultExpiresAt`; once it expires every link
+  // to it disappears.
   function createPreviewUi(
     document,
     {
       onExpired = () => {},
       onDownloadError = () => {},
+      onShareError = () => {},
       now = Date.now,
       schedule = root.setTimeout.bind(root),
       cancelSchedule = root.clearTimeout.bind(root),
@@ -59,24 +67,60 @@
   ) {
     let currentResult = null;
     let expiryTimer = null;
+    const byId = (id) => document.getElementById(id);
 
     function clearExpiryTimer() {
       if (expiryTimer !== null) cancelSchedule(expiryTimer);
       expiryTimer = null;
     }
 
+    function setMode(mode = 'empty') {
+      byId('dropZone').classList.toggle('hidden', mode !== 'empty');
+      byId('documentPreview').classList.toggle('hidden', mode === 'empty');
+      byId('sourcePdf').classList.toggle('hidden', mode !== 'source');
+      byId('signedPdf').classList.toggle('hidden', mode !== 'signed');
+      byId('signedState').classList.toggle('hidden', mode !== 'signed-empty');
+      byId('resultActions').classList.toggle('hidden', mode !== 'signed');
+      byId('previewTitle').textContent =
+        mode === 'signed'
+          ? 'Подписанный документ'
+          : mode === 'signed-empty'
+            ? 'Результат недоступен'
+            : 'Предпросмотр документа';
+    }
+
+    function setShareAvailable(available) {
+      byId('shareResultButton').classList.toggle('hidden', !available);
+      byId('resultShareButton').classList.toggle('hidden', !available);
+      byId('verificationMessage').textContent = available
+        ? 'Скачайте подписанный документ или поделитесь им удобным способом.'
+        : 'Скачайте подписанный документ.';
+    }
+
+    function closeResult() {
+      byId('resultDialog').classList.add('hidden');
+    }
+
+    function openResult() {
+      if (!currentResult) return;
+      setDetailsExpanded(false);
+      byId('resultDialog').classList.remove('hidden');
+      byId('resultDownloadButton').focus?.();
+    }
+
     function expireResult() {
       if (!currentResult) return;
       currentResult = null;
       clearExpiryTimer();
-      document.getElementById('signedPdf').removeAttribute('src');
-      const downloadLink = document.getElementById('downloadLink');
+      closeResult();
+      byId('signedPdf').removeAttribute('src');
+      const downloadLink = byId('downloadLink');
       downloadLink.classList.add('hidden');
       downloadLink.removeAttribute('href');
-      document.getElementById('signedState').textContent =
+      setShareAvailable(false);
+      byId('signedState').textContent =
         'Срок хранения подписанного файла истёк. Подпишите документ заново.';
       setMode('signed-empty');
-      document.getElementById('previewTitle').textContent = 'Результат недоступен';
       onExpired();
     }
 
@@ -90,8 +134,7 @@
       if (!document.hidden) checkExpiry();
     });
 
-    document.getElementById('downloadLink').addEventListener('click', async (event) => {
-      event.preventDefault();
+    async function download() {
       checkExpiry();
       if (!currentResult) return;
       const result = currentResult;
@@ -116,101 +159,130 @@
       } catch {
         onDownloadError();
       }
-    });
-    function setMode(mode = 'empty') {
-      document.getElementById('sourceEmpty').classList.toggle('hidden', mode !== 'empty');
-      document.getElementById('sourcePdf').classList.toggle('hidden', mode !== 'source');
-      document.getElementById('signedState').classList.toggle('hidden', mode !== 'signed-empty');
-      document.getElementById('signedPdf').classList.toggle('hidden', mode !== 'signed');
-      document.getElementById('successBanner').classList.toggle('hidden', mode !== 'signed');
-      if (mode === 'signed') {
-        document.getElementById('previewTitle').textContent = 'Подписанный документ';
-        document.getElementById('previewHint').textContent =
-          'Финальная версия PDF после встраивания подписи и штампа';
-        return;
-      }
-      document.getElementById('previewTitle').textContent = 'Предпросмотр документа';
-      document.getElementById('previewHint').textContent =
-        mode === 'source'
-          ? 'Исходный загруженный PDF перед подписанием'
-          : 'После загрузки PDF-файла его предпросмотр появится здесь';
     }
+
+    // The system share sheet needs the file at the moment of the click, so
+    // the signed PDF is fetched once in advance where the browser can share
+    // files at all; elsewhere only «Скачать» is offered.
+    async function prefetchForSharing(result) {
+      const navigator = root.navigator;
+      if (typeof navigator?.canShare !== 'function' || typeof root.File !== 'function') return;
+      try {
+        const response = await fetchResult(result.downloadUrl, { cache: 'no-store' });
+        if (!response.ok || currentResult !== result) return;
+        const file = new root.File([await response.blob()], result.downloadName, {
+          type: 'application/pdf',
+        });
+        if (currentResult !== result || !navigator.canShare({ files: [file] })) return;
+        result.file = file;
+        setShareAvailable(true);
+      } catch {
+        // Sharing is optional; «Скачать» stays available.
+      }
+    }
+
+    async function share() {
+      checkExpiry();
+      const file = currentResult?.file;
+      if (!file) return;
+      try {
+        await root.navigator.share({ files: [file], title: file.name });
+      } catch (error) {
+        if (error?.name !== 'AbortError') onShareError(error);
+      }
+    }
+
+    byId('downloadLink').addEventListener('click', (event) => {
+      event.preventDefault();
+      return download();
+    });
 
     function setDetailsExpanded(expanded) {
-      const toggle = document.getElementById('resultInfoToggle');
+      const toggle = byId('resultInfoToggle');
       toggle.setAttribute('aria-expanded', String(expanded));
-      document.getElementById('verificationDetails').classList.toggle('hidden', !expanded);
+      byId('verificationDetails').classList.toggle('hidden', !expanded);
     }
 
-    function renderVerification(verification) {
+    function renderVerification(verification, expiresAt) {
       const signatureCount = validateVerification(verification);
-      document.getElementById('verificationTitle').textContent = 'Подписанный файл готов';
-      document.getElementById('verificationMessage').textContent =
-        'Документ доступен для просмотра и скачивания в течение 15 минут.';
-      document.getElementById('integrityStatusBadge').textContent = 'Подтверждена';
-      document.getElementById('integrityStatusText').textContent =
+      byId('integrityStatusBadge').textContent = 'Подтверждена';
+      byId('integrityStatusText').textContent =
         `Криптографически проверено ${signatureCount} ${getSignatureCountLabel(signatureCount)} в PDF; `
         + 'сертификат подписанта совпадает с выбранным.';
-      document.getElementById('trustStatusBadge').textContent = 'Не проверено';
-      document.getElementById('trustStatusText').textContent =
+      byId('trustStatusBadge').textContent = 'Не проверено';
+      byId('trustStatusText').textContent =
         'Цепочка доверия, срок, отзыв и назначение ключа не проверялись.';
-      document.getElementById('qualifiedStatusBadge').textContent = 'Не подтверждён';
-      document.getElementById('qualifiedStatusText').textContent =
+      byId('qualifiedStatusBadge').textContent = 'Не подтверждён';
+      byId('qualifiedStatusText').textContent =
         'Проверка по политике квалифицированной электронной подписи не выполнялась.';
+      byId('resultExpiryText').textContent =
+        'Подписанный файл можно просматривать и скачивать несколько раз '
+        + `до ${formatClock(expiresAt)} (15 минут), затем он удаляется с сервера.`;
       setDetailsExpanded(false);
     }
 
-    function showEmpty(message = 'PDF ещё не загружен') {
+    function showEmpty() {
       setMode('empty');
-      document.getElementById('sourcePdf').removeAttribute('src');
-      document.getElementById('docMeta').textContent = message;
-      document.getElementById('viewerFileName').textContent = 'Документ не загружен';
+      byId('sourcePdf').removeAttribute('src');
     }
 
-    function showSource(url, fileName, metaText) {
-      document.getElementById('sourcePdf').src = url;
+    function showSource(url) {
+      if (byId('sourcePdf').src !== url) byId('sourcePdf').src = url;
       setMode('source');
-      document.getElementById('docMeta').textContent = metaText;
-      document.getElementById('viewerFileName').textContent = fileName || 'Загруженный документ';
     }
 
     function resetSigned(hasSource) {
       currentResult = null;
       clearExpiryTimer();
-      document.getElementById('signedPdf').removeAttribute('src');
-      setMode(hasSource ? 'source' : 'empty');
-      const downloadLink = document.getElementById('downloadLink');
+      closeResult();
+      byId('signedPdf').removeAttribute('src');
+      const downloadLink = byId('downloadLink');
       downloadLink.classList.add('hidden');
       downloadLink.removeAttribute('href');
+      setShareAvailable(false);
       setDetailsExpanded(false);
+      setMode(hasSource ? 'source' : 'empty');
     }
 
-    function showSigned(completeData, now = Date.now()) {
-      renderVerification(completeData.verification);
-      const resultExpiresAt = validateResult(completeData, now);
+    function showSigned(completeData, nowValue = now()) {
+      const resultExpiresAt = validateResult(completeData, nowValue);
+      renderVerification(completeData.verification, resultExpiresAt);
       clearExpiryTimer();
       currentResult = {
         downloadUrl: completeData.downloadUrl,
         downloadName: completeData.downloadName || 'document-signed.pdf',
         expiresAt: resultExpiresAt,
+        file: null,
       };
-      document.getElementById('signedPdf').src = completeData.signedPdfUrl;
+      setShareAvailable(false);
+      byId('signedPdf').src = completeData.signedPdfUrl;
       setMode('signed');
-      document.getElementById('viewerFileName').textContent = 'Подписанный документ';
-      const downloadLink = document.getElementById('downloadLink');
+      const downloadLink = byId('downloadLink');
       downloadLink.href = completeData.downloadUrl;
-      downloadLink.download = completeData.downloadName || 'document-signed.pdf';
+      downloadLink.download = currentResult.downloadName;
       downloadLink.classList.remove('hidden');
-      expiryTimer = schedule(checkExpiry, Math.max(0, resultExpiresAt.getTime() - now));
+      expiryTimer = schedule(checkExpiry, Math.max(0, resultExpiresAt.getTime() - nowValue));
+      openResult();
+      void prefetchForSharing(currentResult);
       return resultExpiresAt;
     }
 
     function toggleDetails() {
-      const toggle = document.getElementById('resultInfoToggle');
+      const toggle = byId('resultInfoToggle');
       setDetailsExpanded(toggle.getAttribute('aria-expanded') !== 'true');
     }
 
-    return Object.freeze({ resetSigned, showEmpty, showSigned, showSource, toggleDetails });
+    return Object.freeze({
+      closeResult,
+      download,
+      openResult,
+      resetSigned,
+      share,
+      showEmpty,
+      showSigned,
+      showSource,
+      toggleDetails,
+    });
   }
 
   root.PdfSigningPreview = Object.freeze({

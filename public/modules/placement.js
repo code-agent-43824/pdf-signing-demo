@@ -25,8 +25,46 @@
       Object.entries(presets).find(
         ([, preset]) =>
           preset.anchor === anchor && preset.offsetX === offsetX && preset.offsetY === offsetY,
-      )?.[0] || 'right'
+      )?.[0] || null
     );
+  }
+
+  const PRESET_ORDER = Object.freeze(['left', 'center-left', 'center-right', 'right']);
+
+  function presetRect(preset, pageWidth, width, height) {
+    const x =
+      preset.anchor === 'bottom-right' ? pageWidth - width - preset.offsetX : preset.offsetX;
+    return { x, y: preset.offsetY, width, height };
+  }
+
+  function intersects(first, second) {
+    return (
+      first.x < second.x + second.width
+      && second.x < first.x + first.width
+      && first.y < second.y + second.height
+      && second.y < first.y + first.height
+    );
+  }
+
+  // Positions whose stamp would cover a visible signature field the server
+  // found in the document (CLAUDE.md, "The user places the stamp"). The same
+  // positions repeat on every page, so a field on any page counts.
+  function occupiedPresets(facts, { width, height }) {
+    const occupied = new Set();
+    for (const field of facts?.signatureFields || []) {
+      const pageWidth = Number(facts.pageSizes?.[field.page - 1]?.width);
+      if (!Number.isFinite(pageWidth)) continue;
+      for (const key of PRESET_ORDER) {
+        if (intersects(presetRect(presets[key], pageWidth, width, height), field)) {
+          occupied.add(key);
+        }
+      }
+    }
+    return occupied;
+  }
+
+  function firstFreePreset(occupied) {
+    return PRESET_ORDER.find((key) => !occupied.has(key)) || null;
   }
 
   function createPlacementController({
@@ -44,12 +82,12 @@
       return findPreset(ensureShape(config), getDefaultRule);
     }
 
+    // A placement that matches no preset (set in the advanced settings)
+    // leaves every position unchecked.
     function update() {
       const activePreset = getPresetKey();
-      document.querySelectorAll('[data-stamp-position]').forEach((button) => {
-        const isActive = button.dataset.stampPosition === activePreset;
-        button.classList.toggle('is-active', isActive);
-        button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      document.querySelectorAll('[data-stamp-position]').forEach((input) => {
+        input.checked = input.dataset.stampPosition === activePreset;
       });
     }
 
@@ -57,7 +95,6 @@
       const preset = presets[presetKey];
       if (!preset) return false;
       const draft = ensureShape(getConfig());
-      draft.appearance.width = 128;
       const rule = getDefaultRule(draft);
       rule.placement.mode = 'anchored';
       rule.placement.anchor = preset.anchor;
@@ -75,5 +112,11 @@
     return Object.freeze({ apply, getPresetKey, update });
   }
 
-  root.PdfSigningPlacement = Object.freeze({ createPlacementController, findPreset, presets });
+  root.PdfSigningPlacement = Object.freeze({
+    createPlacementController,
+    findPreset,
+    firstFreePreset,
+    occupiedPresets,
+    presets,
+  });
 })(window);

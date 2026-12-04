@@ -92,7 +92,9 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
    `POST /api/sign/preview`: the same `createPreparedPdf` as `prepare`,
    answered as the PDF itself, with no session.
 1. The browser picks a certificate; the user confirms the document name, its
-   SHA-256 and the certificate fingerprint → `POST /api/sign/prepare` with the
+   SHA-256 and the certificate fingerprint, then enters the Rutoken PIN (the
+   PIN comes before `prepare`, so the stamp time is the moment of signing;
+   `signing-orchestrator.js`) → `POST /api/sign/prepare` with the
    `documentId` (or a `pdfBase64` for API callers) and the browser's
    `localTime` (`{signing.date}`/`{signing.time}` in the stamp templates,
    `build_signing_context` in `scripts/prepare-pyhanko.py`).
@@ -168,6 +170,23 @@ shape.
   `src/application.js`; update procedure in `docs/VENDOR_ASSETS.md`). Vendor
   scripts in `public/vendor/` are pinned by `SHA256SUMS` and by SHA-384 SRI in
   `CRYPTO_SCRIPTS` (`app.js`).
+- One screen: four steps on the left (document, plugin, certificate, stamp),
+  the viewer on the right. `app.js` uploads the PDF on selection, opens
+  each step when the previous one is ready, lists certificates inline
+  (`renderCertificateOption`, `certificates.js`) and asks the server for a
+  stamped preview after every stamp change (`schedulePreview`, debounced,
+  stale requests aborted). Errors are popups (`showError`); there is no
+  status line. `dialogs.js` holds only the PIN and signing confirmation
+  dialogs; `preview-ui.js` owns the viewer modes, the result popup and
+  «Поделиться» (the signed file through `navigator.share`, prefetched).
+- Stamp controls write into the same stamp config as the advanced editor
+  behind the gear button: the colour, a position preset
+  (`placement.js`; it never resizes the stamp) and the size in millimetres
+  (`mmFromPoints`/`pointsFromMm` over `appearance.width`/`height` in points).
+  `occupiedPresets` marks positions that would cover a signature field the
+  upload reported; `firstFreePreset` preselects one.
+- UI fonts (Inter woff2) are in `public/assets/fonts/ui/`, design icons in
+  `public/assets/icons/`; the CSP allows fonts and images only from `self`.
 - `public/spikes/` holds the CAdES-BES provider spike's runner and page
   panel. `app.js` loads them only for `?spike=cades-bes`
   (`startCadesBesSpikeOnRequest`); `test/cades-bes-spike.test.js` covers them
@@ -285,6 +304,10 @@ shape.
 - **§7, vendor binaries in git: stamp fonts in `public/assets/fonts/stamp/`**
   (licenses in `LICENSES.md` there). They stay in the repository by the
   owner's decision (2026-09-24).
+- **§7, vendor binaries in git: UI fonts in `public/assets/fonts/ui/`**
+  (source, hashes and license in `LICENSES.md` there). The owner asked for
+  the fonts to live in the project (2026-12-04, new design); the CSP
+  allows no font origins but `self`.
 
 ## Version discipline
 

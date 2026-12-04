@@ -1472,20 +1472,13 @@ test('placement controller maps presets and updates config without hidden DOM st
     appearance: { width: 144 },
     placements: { rules: [{ placement: { anchor: 'bottom-left', offsetX: 24, offsetY: 24 } }] },
   };
-  let selected = 'left';
-  const buttons = ['left', 'right'].map((name) => ({
+  let selected = null;
+  const inputs = ['left', 'right'].map((name) => ({
     dataset: { stampPosition: name },
-    classList: {
-      toggle(_className, value) {
-        this.active = value;
-      },
-    },
-    setAttribute(_name, value) {
-      this.pressed = value;
-    },
+    checked: false,
   }));
   const controller = placement.createPlacementController({
-    document: { querySelectorAll: () => buttons },
+    document: { querySelectorAll: () => inputs },
     ensureShape: (value) => JSON.parse(JSON.stringify(value)),
     getConfig: () => config,
     getDefaultRule: (value) => value.placements.rules[0],
@@ -1501,7 +1494,8 @@ test('placement controller maps presets and updates config without hidden DOM st
   assert.equal(controller.getPresetKey(config, { preferSelected: false }), 'left');
   assert.equal(controller.apply('right'), true);
   assert.equal(selected, 'right');
-  assert.equal(config.appearance.width, 128);
+  // A position never resizes the stamp.
+  assert.equal(config.appearance.width, 144);
   assert.deepEqual(
     { ...config.placements.rules[0].placement },
     {
@@ -1514,9 +1508,75 @@ test('placement controller maps presets and updates config without hidden DOM st
       stepY: 0,
     },
   );
-  assert.equal(buttons[1].classList.active, true);
-  assert.equal(buttons[1].pressed, 'true');
+  assert.deepEqual(
+    inputs.map((input) => input.checked),
+    [false, true],
+  );
   assert.equal(controller.apply('unknown'), false);
+
+  // A placement set in the advanced settings matches no preset: nothing is
+  // checked and no position is guessed.
+  selected = null;
+  config.placements.rules[0].placement = { anchor: 'top-left', offsetX: 40, offsetY: 40 };
+  assert.equal(
+    placement.findPreset(config, (value) => value.placements.rules[0]),
+    null,
+  );
+  controller.update();
+  assert.deepEqual(
+    inputs.map((input) => input.checked),
+    [false, false],
+  );
+});
+
+test('placement marks positions covered by existing signature fields and picks the first free one', () => {
+  const { PdfSigningPlacement: placement } = loadBrowserModule('placement.js');
+  const size = { width: 128, height: 44 };
+  const a4 = { width: 595, height: 842 };
+
+  assert.deepEqual([...placement.occupiedPresets(null, size)], []);
+  assert.deepEqual(
+    [...placement.occupiedPresets({ pageSizes: [a4], signatureFields: [] }, size)],
+    [],
+  );
+  assert.equal(placement.firstFreePreset(new Set()), 'left');
+
+  // A field where the previous signer put the «по центру слева» stamp.
+  const facts = {
+    pageSizes: [a4, a4],
+    signatureFields: [{ page: 2, x: 163, y: 24, width: 128, height: 44 }],
+  };
+  const occupied = placement.occupiedPresets(facts, size);
+  assert.deepEqual([...occupied], ['center-left']);
+  assert.equal(placement.firstFreePreset(occupied), 'left');
+
+  // A wider stamp at the left position would reach that field too.
+  assert.deepEqual([...placement.occupiedPresets(facts, { width: 198, height: 44 })].sort(), [
+    'center-left',
+    'center-right',
+    'left',
+  ]);
+
+  // A field above the stamp row covers nothing; a field on an unknown page
+  // is ignored rather than guessed.
+  assert.deepEqual(
+    [
+      ...placement.occupiedPresets(
+        {
+          pageSizes: [a4],
+          signatureFields: [
+            { page: 1, x: 24, y: 400, width: 128, height: 44 },
+            { page: 3, x: 24, y: 24, width: 128, height: 44 },
+          ],
+        },
+        size,
+      ),
+    ],
+    [],
+  );
+
+  const all = new Set(['left', 'center-left', 'center-right', 'right']);
+  assert.equal(placement.firstFreePreset(all), null);
 });
 
 test('signing orchestrator preserves confirmation, prepare, sign and complete order', async () => {
@@ -1525,25 +1585,27 @@ test('signing orchestrator preserves confirmation, prepare, sign and complete or
     'signing-orchestrator.js',
   ]);
   const calls = [];
+  const prepareBodies = [];
   const workflow = PdfSigningState.createSigningStateMachine(({ phase }) =>
     calls.push(`phase:${phase}`),
   );
   const orchestrator = PdfSigningOrchestrator.createSigningOrchestrator({
     apiClient: {
       async prepare(body) {
+        prepareBodies.push(body);
         calls.push(`prepare:${body.signer.certificateBase64}`);
         return { sessionId: 'session', contentToSignBase64: 'digest' };
       },
       async complete(body) {
-        calls.push(`complete:${body.cmsSignatureBase64}`);
+        calls.push(`complete:${body.sessionId}:${body.cmsSignatureBase64}`);
         return { ok: true };
       },
     },
-    async confirm() {
-      calls.push('confirm');
+    async confirm(details) {
+      calls.push(`confirm:${details.documentName}:${details.documentDigest}`);
     },
-    async ensureRutokenLogin() {
-      calls.push('login');
+    async ensureRutokenLogin(deviceId) {
+      calls.push(`login:${deviceId}`);
     },
     async exportCertificate() {
       calls.push('certificate');
@@ -1551,17 +1613,21 @@ test('signing orchestrator preserves confirmation, prepare, sign and complete or
     },
     getContext: () => ({
       certificate: { deviceId: 'device', label: 'Test certificate' },
+      documentId: 'document-id',
       async logoutRutoken() {
         calls.push('logout');
       },
       mode: 'rutoken',
-      pdfBase64: 'pdf-base64',
       pdfName: 'document.pdf',
       pluginReady: true,
       providerLabel: 'Рутокен',
       stampConfig: { schemaVersion: 1 },
       stampPosition: 'right',
     }),
+    localTime: () => {
+      calls.push('local-time');
+      return '2026-12-04T17:04:00+05:00';
+    },
     async refreshRutoken() {
       calls.push('refresh');
     },
@@ -1571,17 +1637,16 @@ test('signing orchestrator preserves confirmation, prepare, sign and complete or
     },
     showResult() {
       calls.push('show-result');
-      return new Date('2026-08-25T22:00:00Z');
     },
     async signCryptoPro() {
       throw new Error('wrong provider');
     },
-    async signRutoken() {
-      calls.push('sign');
+    async signRutoken(_certificate, content) {
+      calls.push(`sign:${content}`);
       return 'cms-base64';
     },
-    status(message) {
-      calls.push(`status:${message.split('…')[0]}`);
+    status(phase) {
+      calls.push(`status:${phase}`);
     },
     updateAction() {
       calls.push('update-action');
@@ -1590,32 +1655,124 @@ test('signing orchestrator preserves confirmation, prepare, sign and complete or
   });
 
   await orchestrator.run();
+  // The PIN comes before prepare, so the time on the stamp is taken after it.
   assert.deepEqual(
-    calls.filter(
-      (item) =>
-        [
-          'confirm',
-          'certificate',
-          'login',
-          'sign',
-          'logout',
-          'show-result',
-          'update-action',
-        ].includes(item) || /^(prepare|complete):/.test(item),
-    ),
+    calls.filter((item) => !item.startsWith('phase:')),
     [
-      'confirm',
+      'refresh',
+      'sha256',
+      'confirm:document.pdf:document-digest',
       'certificate',
+      'login:device',
+      'status:prepare',
+      'local-time',
       'prepare:certificate-base64',
-      'login',
-      'sign',
+      'status:sign',
+      'sign:digest',
       'logout',
-      'complete:cms-base64',
+      'status:complete',
+      'complete:session:cms-base64',
       'show-result',
+      'status:null',
       'update-action',
     ],
   );
+  assert.deepEqual(JSON.parse(JSON.stringify(prepareBodies)), [
+    {
+      documentId: 'document-id',
+      localTime: '2026-12-04T17:04:00+05:00',
+      stampConfig: { schemaVersion: 1 },
+      requestedStampPosition: 'right',
+      signer: { certificateBase64: 'certificate-base64' },
+    },
+  ]);
   assert.equal(workflow.phase, 'complete');
+});
+
+test('signing orchestrator omits a custom stamp position and logs out after a failed signature', async () => {
+  const { PdfSigningState, PdfSigningOrchestrator } = loadBrowserModules([
+    'signing-state.js',
+    'signing-orchestrator.js',
+  ]);
+  const calls = [];
+  const workflow = PdfSigningState.createSigningStateMachine(() => {});
+  const orchestrator = PdfSigningOrchestrator.createSigningOrchestrator({
+    apiClient: {
+      async prepare(body) {
+        calls.push(`prepare:${'requestedStampPosition' in body}`);
+        return { sessionId: 'session', contentToSignBase64: 'digest' };
+      },
+      async complete() {
+        calls.push('complete');
+      },
+    },
+    async confirm() {},
+    async ensureRutokenLogin() {
+      calls.push('login');
+    },
+    async exportCertificate() {
+      return 'certificate-base64';
+    },
+    getContext: () => ({
+      certificate: { deviceId: 'device' },
+      documentId: 'document-id',
+      async logoutRutoken() {
+        calls.push('logout');
+      },
+      mode: 'rutoken',
+      pdfName: 'document.pdf',
+      pluginReady: true,
+      stampConfig: {},
+      stampPosition: null,
+    }),
+    localTime: () => 'now',
+    async refreshRutoken() {},
+    async sha256() {
+      return 'digest';
+    },
+    showResult() {
+      calls.push('show-result');
+    },
+    async signCryptoPro() {
+      throw new Error('wrong provider');
+    },
+    async signRutoken() {
+      throw new Error('token removed');
+    },
+    status() {},
+    updateAction() {
+      calls.push('update-action');
+    },
+    workflow,
+  });
+
+  await assert.rejects(orchestrator.run(), /token removed/);
+  assert.deepEqual(calls, ['login', 'prepare:false', 'logout', 'update-action']);
+  assert.equal(workflow.phase, 'failed');
+});
+
+test('signing orchestrator requires an uploaded document before confirmation', async () => {
+  const { PdfSigningState, PdfSigningOrchestrator } = loadBrowserModules([
+    'signing-state.js',
+    'signing-orchestrator.js',
+  ]);
+  const calls = [];
+  const orchestrator = PdfSigningOrchestrator.createSigningOrchestrator({
+    apiClient: {},
+    async confirm() {
+      calls.push('confirm');
+    },
+    getContext: () => ({
+      certificate: { thumbprint: 'cert' },
+      mode: 'cryptopro',
+      pluginReady: true,
+    }),
+    status() {},
+    updateAction() {},
+    workflow: PdfSigningState.createSigningStateMachine(() => {}),
+  });
+  await assert.rejects(orchestrator.run(), /загрузите PDF/);
+  assert.deepEqual(calls, []);
 });
 
 test('stamp configuration store merges browser overrides without mutating defaults', () => {
@@ -1656,56 +1813,38 @@ test('legacy issuer text is not presented as a signing reason', () => {
   assert.equal(resolved.signatureObject.reason, '');
 });
 
-test('dialog manager fails closed before touching DOM when no certificate exists', async () => {
+test('dialog manager offers only the PIN and signing confirmation dialogs', () => {
   const { PdfSigningDialogs } = loadBrowserModule('dialogs.js');
-  const manager = PdfSigningDialogs.createDialogManager(
-    {},
-    {
-      formatCertificateDate: String,
-      getCertificateKey: () => '',
-    },
-  );
-  await assert.rejects(manager.openCertificate([]), /Не найдено доступных сертификатов/);
+  const manager = PdfSigningDialogs.createDialogManager({});
+  assert.deepEqual(Object.keys(manager).sort(), ['close', 'openPin', 'openSigningConfirmation']);
 });
 
-test('certificate dialog marks uncategorized Rutoken certificates and escapes names', async () => {
-  const { PdfSigningDialogs } = loadBrowserModule('dialogs.js');
-  const nodes = {
-    '.dialog-backdrop': { addEventListener() {}, remove() {} },
-    '#certificateList': {
-      innerHTML: '',
-      querySelectorAll: () => [],
+test('certificate list marks uncategorized Rutoken certificates and escapes names', () => {
+  const { PdfSigningCertificates: certificates } = loadBrowserModule('certificates.js');
+  const user = certificates.renderCertificateOption(
+    {
+      commonName: 'Token <user>',
+      issuerLabel: 'CA "Test"',
+      category: 'user',
+      validToDate: '2027-12-04T12:00:00.000Z',
     },
-    '#confirmCertificate': {
-      addEventListener(_name, callback) {
-        this.click = callback;
-      },
-    },
-    '#cancelCertificate': { addEventListener() {} },
-  };
-  const document = {
-    getElementById: () => ({
-      content: { cloneNode: () => ({ querySelector: (selector) => nodes[selector] }) },
-    }),
-    body: { appendChild() {} },
-  };
-  const manager = PdfSigningDialogs.createDialogManager(document, {
-    formatCertificateDate: String,
-    getCertificateKey: (certificate) => certificate?.certId || '',
-  });
-  const certificates = [
-    { certId: 'a', commonName: 'Token <user>', category: 'user', validToDate: 'soon' },
-    { certId: 'b', commonName: 'Loose', category: 'unspec', validToDate: 'soon' },
-  ];
-  const picked = manager.openCertificate(certificates);
-  const cards = nodes['#certificateList'].innerHTML.split('</button>');
-  assert.equal(cards.length, 3);
-  assert.match(cards[0], /Token &lt;user&gt;/);
-  assert.doesNotMatch(cards[0], /UNSPEC/);
-  assert.match(
-    cards[1],
-    /Loose<small class="muted certificate-note">Категория на токене не указана \(UNSPEC\)<\/small>/,
+    0,
+    true,
   );
-  nodes['#confirmCertificate'].click();
-  assert.equal(await picked, certificates[0]);
+  assert.match(user, /name="certificate" value="0" checked/);
+  assert.match(user, /<b title="Token &lt;user&gt;">Token &lt;user&gt;<\/b>/);
+  assert.match(user, /Издатель: CA &quot;Test&quot;/);
+  assert.match(user, /Действует до 04\.12\.2027/);
+  assert.doesNotMatch(user, /UNSPEC/);
+
+  const loose = certificates.renderCertificateOption(
+    { commonName: 'Loose', category: 'unspec', validToDate: '2027-12-04T12:00:00.000Z' },
+    1,
+    false,
+  );
+  assert.match(loose, /value="1" \/>/);
+  assert.match(
+    loose,
+    /<small class="certificate-note">Категория на токене не указана \(UNSPEC\)<\/small>/,
+  );
 });

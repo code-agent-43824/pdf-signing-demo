@@ -263,8 +263,9 @@ print(json.dumps({
     }
   }
 
-  // The browser presets are the server presets, and choosing one sets the
-  // width they were laid out for: the project config's width.
+  // The browser presets are the server presets. Choosing one keeps the size
+  // the user set in millimetres: a wider stamp may reach the next position,
+  // and the UI marks positions by the real size (placement.occupiedPresets).
   const window = {};
   vm.runInNewContext(
     fs.readFileSync(path.join(projectRoot, 'public', 'modules', 'placement.js'), 'utf8'),
@@ -297,7 +298,7 @@ print(json.dumps({
   });
   for (const key of Object.keys(browserPresets)) {
     assert.equal(controller.apply(key), true);
-    assert.equal(config.appearance.width, result.width, key);
+    assert.equal(config.appearance.width, result.width + 22, key);
   }
 });
 
