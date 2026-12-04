@@ -1,6 +1,6 @@
 {
   "appearance": {
-    "width": 150,
+    "width": 128,
     "height": 70,
     "imageScale": 4,
     "backgroundColor": "#F5F8FF",
@@ -44,7 +44,8 @@
   },
   "content": {
     "title": [
-      "Документ подписан электронной подписью"
+      "Документ подписан",
+      "электронной подписью"
     ],
     "rows": [
       {

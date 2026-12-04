@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { afterEach, test } = require('node:test');
 
@@ -113,6 +114,124 @@ print(json.dumps(result))
   );
   assert.equal(Number(validation.match(/^const MAX_STAMP_SIDE = (\d+);$/m)?.[1]), crowded.maxSide);
   assert.equal(crowded.fitted, Math.floor(crowded.maxSide / crowded.scale));
+});
+
+test('adjacent stamp positions of the project config do not overlap on an A4 page', () => {
+  // Every row is filled up to its maxLines, so the stamp is as tall as
+  // fit_stamp_height can make it with this config. Boxes come from the same
+  // placement plan prepare-pyhanko.py uses for the signature widget.
+  const script = `
+import json, runpy
+from pathlib import Path
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+m = runpy.run_path('scripts/prepare-pyhanko.py')
+config = m['deep_merge'](
+    m['DEFAULT_CONFIG'],
+    json.loads(Path('config/stamp-config.json').read_text()),
+)
+configured_height = config['appearance']['height']
+signer = {
+    'subjectName': 'CN=Иванов Иван Иванович',
+    'issuerName': 'CN=Тестовый УЦ',
+    'thumbprint': 'A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90',
+    'validToDate': '2027-01-01T00:00:00Z',
+}
+metadata = m['build_rendered_metadata'](config, signer)
+for row in metadata['rows']:
+    row['value'] = ' '.join(['Щупальцеобразный'] * 64)
+m['fit_stamp_height'](config, metadata)
+width = config['appearance']['width']
+height = config['appearance']['height']
+
+def box(plan):
+    x, y = plan['positions'][plan['widget_page_ix']]
+    return [x, y, x + width, y + height]
+
+with Path('test/fixtures/pdf/simple.pdf').open('rb') as source:
+    writer = IncrementalPdfFileWriter(source)
+    grid = [
+        box(m['build_placement_plan'](config, writer, index))
+        for index in range(1, int(config['limits']['maxSignatures']) + 1)
+    ]
+    presets = {
+        key: box(m['build_placement_plan'](dict(config, requestedStampPosition=key), writer, 1))
+        for key in m['QUICK_POSITION_PRESETS']
+    }
+    page = m['page_dimensions'](writer, 0)
+print(json.dumps({
+    'page': page,
+    'width': width,
+    'height': height,
+    'configuredHeight': configured_height,
+    'grid': grid,
+    'presets': presets,
+    'pythonPresets': m['QUICK_POSITION_PRESETS'],
+}))
+`;
+  const projectRoot = path.resolve(__dirname, '..');
+  const result = JSON.parse(
+    execFileSync('python3', ['-c', script], { cwd: projectRoot, encoding: 'utf8' }),
+  );
+  const [pageWidth, pageHeight] = result.page;
+  assert.deepEqual(result.page, [595, 842]);
+  assert.ok(result.height > result.configuredHeight, JSON.stringify(result));
+
+  const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  for (const [name, boxes] of [
+    ['grid', result.grid],
+    ['presets', Object.values(result.presets)],
+  ]) {
+    assert.equal(boxes.length, 4, name);
+    for (const [index, box] of boxes.entries()) {
+      assert.ok(
+        box[0] >= 0 && box[1] >= 0 && box[2] <= pageWidth && box[3] <= pageHeight,
+        `${name} #${index + 1} leaves the page: ${JSON.stringify(box)}`,
+      );
+      for (const other of boxes.slice(index + 1)) {
+        assert.ok(
+          !overlaps(box, other),
+          `${name} boxes overlap: ${JSON.stringify(box)} ${JSON.stringify(other)}`,
+        );
+      }
+    }
+  }
+
+  // The browser presets are the server presets, and choosing one sets the
+  // width they were laid out for: the project config's width.
+  const window = {};
+  vm.runInNewContext(
+    fs.readFileSync(path.join(projectRoot, 'public', 'modules', 'placement.js'), 'utf8'),
+    { window },
+  );
+  const { presets: browserPresets, createPlacementController } = window.PdfSigningPlacement;
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(browserPresets).map(([key, { anchor, offsetX, offsetY }]) => [
+        key,
+        { anchor, offsetX, offsetY },
+      ]),
+    ),
+    result.pythonPresets,
+  );
+  let config = {
+    appearance: { width: result.width + 22 },
+    placements: { rules: [{ placement: {} }] },
+  };
+  const controller = createPlacementController({
+    document: { querySelectorAll: () => [] },
+    ensureShape: (value) => JSON.parse(JSON.stringify(value)),
+    getConfig: () => config,
+    getDefaultRule: (value) => value.placements.rules[0],
+    getSelected: () => 'right',
+    setConfig: (value) => {
+      config = value;
+    },
+    setSelected: () => {},
+  });
+  for (const key of Object.keys(browserPresets)) {
+    assert.equal(controller.apply(key), true);
+    assert.equal(config.appearance.width, result.width, key);
+  }
 });
 
 afterEach(() => {
