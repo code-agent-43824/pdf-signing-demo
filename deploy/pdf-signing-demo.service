@@ -29,6 +29,11 @@ Environment=SIGNING_RESULT_TTL_MS=900000
 Environment=SIGNING_MAX_RESULTS=32
 Environment=SIGNING_RESULT_DISK_BYTES=134217728
 Environment=STORAGE_CLEANUP_INTERVAL_MS=30000
+Environment=DOCUMENT_TTL_MS=1200000
+Environment=DOCUMENT_MAX_COUNT=16
+Environment=DOCUMENT_MAX_PER_IP=3
+Environment=DOCUMENT_MEMORY_BYTES=67108864
+Environment=DOCUMENT_RATE_LIMIT=20
 ExecStart=/home/openclaw/runtime/pdf-signing-node/bin/node src/server.js
 Restart=always
 RestartSec=3

@@ -1,4 +1,4 @@
-const OPERATIONS = new Set(['prepare', 'complete']);
+const OPERATIONS = new Set(['document', 'prepare', 'complete']);
 
 function metricLine(name, labels, value) {
   const encodedLabels = Object.entries(labels)
@@ -52,7 +52,20 @@ function createObservabilityMetrics({ now = Date.now } = {}) {
     cleanupFailures += 1;
   }
 
-  function render({ operationQueue, results, sessions }) {
+  function documentLines(stats) {
+    return [
+      '# HELP pdf_signing_documents Uploaded documents kept for preview and signing.',
+      '# TYPE pdf_signing_documents gauge',
+      metricLine('pdf_signing_documents', { state: 'stored' }, stats.prepared),
+      metricLine('pdf_signing_documents', { state: 'expired' }, stats.expired),
+      '# HELP pdf_signing_document_memory_bytes Uploaded document memory usage and limit.',
+      '# TYPE pdf_signing_document_memory_bytes gauge',
+      metricLine('pdf_signing_document_memory_bytes', { kind: 'used' }, stats.memoryBytes),
+      metricLine('pdf_signing_document_memory_bytes', { kind: 'limit' }, stats.maxMemoryBytes),
+    ];
+  }
+
+  function render({ documents, operationQueue, results, sessions }) {
     const queue = operationQueue.stats();
     const sessionStats = sessions.stats();
     const resultStats = results.stats();
@@ -130,6 +143,7 @@ function createObservabilityMetrics({ now = Date.now } = {}) {
         { kind: 'limit' },
         sessionStats.maxMemoryBytes,
       ),
+      ...(documents ? documentLines(documents.stats()) : []),
       '# HELP pdf_signing_results Current result storage state.',
       '# TYPE pdf_signing_results gauge',
       metricLine('pdf_signing_results', { state: 'stored' }, resultStats.count),

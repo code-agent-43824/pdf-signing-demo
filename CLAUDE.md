@@ -84,6 +84,11 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
 
 ### Two-phase PAdES flow
 
+0. When the user picks a PDF, the browser uploads it → `POST /api/sign/document`:
+   `validatePdfBuffer`, then `describePdfDocument`
+   (`src/signing/document-facts.js`: page sizes, visible signature fields);
+   the PDF is kept in the `documents` store (`createSessionStore` with
+   `evictOldestPerOwner`, `src/server.js`).
 1. The browser picks a certificate; the user confirms the document name, its
    SHA-256 and the certificate fingerprint → `POST /api/sign/prepare`.
 2. `prepare` (`src/routes/signing.js`): Ajv validation, then inside

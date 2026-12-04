@@ -397,6 +397,17 @@ const prepareSchema = {
   },
 };
 
+const documentSchema = {
+  $id: 'https://pdf-signing-demo.local/schemas/document.json',
+  type: 'object',
+  additionalProperties: false,
+  required: ['pdfBase64'],
+  properties: {
+    pdfBase64: boundedString(MAX_BASE64_PDF_LENGTH, 4),
+    sourceName: boundedString(255),
+  },
+};
+
 const completeSchema = {
   $id: 'https://pdf-signing-demo.local/schemas/complete.json',
   type: 'object',
@@ -420,6 +431,7 @@ ajv.addSchema(stampConfigSchema);
 ajv.addSchema(signerSchema);
 const validatePrepareSchema = ajv.compile(prepareSchema);
 const validateCompleteSchema = ajv.compile(completeSchema);
+const validateDocumentSchema = ajv.compile(documentSchema);
 const validateStampConfigSchema = ajv.getSchema(stampConfigSchema.$id);
 
 function assertSchema(validator, value, label) {
@@ -524,6 +536,10 @@ function validatePrepareBody(body) {
 
 function validateCompleteBody(body) {
   assertSchema(validateCompleteSchema, body, 'complete');
+}
+
+function validateDocumentBody(body) {
+  assertSchema(validateDocumentSchema, body, 'document');
 }
 
 function validateStampConfigForDocument(config, pageCount) {
@@ -640,6 +656,7 @@ async function validatePdfBuffer(pdf) {
   return {
     bytes: pdf.length,
     pages: pages.length,
+    document,
   };
 }
 
@@ -653,6 +670,7 @@ module.exports = {
   decodeCmsBase64,
   decodePdfBase64,
   validateCompleteBody,
+  validateDocumentBody,
   validatePdfBuffer,
   validatePrepareBody,
   validateStampConfig,

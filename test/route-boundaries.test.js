@@ -19,6 +19,8 @@ function applicationDependencies(overrides = {}) {
   return {
     basePath: '/pdf-signing/',
     completeRateLimiter: {},
+    documentRateLimiter: {},
+    documents: statsStore,
     formPdfName: 'formular.pdf',
     formPdfPath: '/unused/formular.pdf',
     metrics: {
@@ -77,6 +79,8 @@ test('bootstrap binds loopback and applies bounded HTTP timeouts', () => {
     app,
     basePath: '/pdf-signing/',
     completeRateLimiter: noopStore,
+    documentRateLimiter: noopStore,
+    documents: noopStore,
     metrics: { recordCleanupFailure() {} },
     port: 3010,
     prepareRateLimiter: noopStore,

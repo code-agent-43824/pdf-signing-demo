@@ -61,6 +61,27 @@ const sessions = createSessionStore({
     1024 * 1024 * 1024,
   ),
 });
+// Uploaded PDFs kept for previews and signing. The browser uploads again
+// when its document has expired or was evicted by a newer upload.
+const documentTtlMs = positiveInteger(
+  process.env.DOCUMENT_TTL_MS,
+  20 * 60 * 1000,
+  1000,
+  60 * 60 * 1000,
+);
+const documents = createSessionStore({
+  ttlMs: documentTtlMs,
+  tombstoneTtlMs: documentTtlMs,
+  maxSessions: positiveInteger(process.env.DOCUMENT_MAX_COUNT, 16, 1, 256),
+  maxSessionsPerOwner: positiveInteger(process.env.DOCUMENT_MAX_PER_IP, 3, 1, 32),
+  maxMemoryBytes: positiveInteger(
+    process.env.DOCUMENT_MEMORY_BYTES,
+    64 * 1024 * 1024,
+    1024 * 1024,
+    1024 * 1024 * 1024,
+  ),
+  evictOldestPerOwner: true,
+});
 const results = createResultStore({
   resultsDir,
   ttlMs: resultTtlMs,
@@ -95,6 +116,10 @@ const prepareRateLimiter = new FixedWindowRateLimiter({
   limit: positiveInteger(process.env.PREPARE_RATE_LIMIT, 12, 1, 10000),
   windowMs: rateLimitWindowMs,
 });
+const documentRateLimiter = new FixedWindowRateLimiter({
+  limit: positiveInteger(process.env.DOCUMENT_RATE_LIMIT, 20, 1, 10000),
+  windowMs: rateLimitWindowMs,
+});
 const completeRateLimiter = new FixedWindowRateLimiter({
   limit: positiveInteger(process.env.COMPLETE_RATE_LIMIT, 30, 1, 10000),
   windowMs: rateLimitWindowMs,
@@ -113,6 +138,8 @@ function ownerKeyForRequest(req) {
 const app = createApplication({
   basePath: BASE_PATH,
   completeRateLimiter,
+  documentRateLimiter,
+  documents,
   formPdfName: FORM_PDF_NAME,
   formPdfPath,
   metrics,
@@ -130,6 +157,8 @@ startServer({
   app,
   basePath: BASE_PATH,
   completeRateLimiter,
+  documentRateLimiter,
+  documents,
   metrics,
   port: PORT,
   prepareRateLimiter,

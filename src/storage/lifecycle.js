@@ -26,6 +26,7 @@ function createSessionStore({
   maxSessions,
   maxSessionsPerOwner,
   maxMemoryBytes,
+  evictOldestPerOwner = false,
   now = Date.now,
 }) {
   const sessions = new Map();
@@ -55,10 +56,29 @@ function createSessionStore({
     }
   }
 
+  // A store of uploaded documents keeps the newest ones of an owner: a new
+  // upload expires the owner's oldest entry instead of failing.
+  function evictOldestOf(ownerKey, timestamp) {
+    let oldest = null;
+    for (const session of sessions.values()) {
+      if (
+        session.state === 'prepared'
+        && session.ownerKey === ownerKey
+        && (!oldest || session.createdAt < oldest.createdAt)
+      ) {
+        oldest = session;
+      }
+    }
+    if (oldest) transition(oldest, 'expired', timestamp);
+  }
+
   return {
     create(payload, ownerKey) {
       const timestamp = now();
       this.cleanup(timestamp);
+      if (evictOldestPerOwner && (ownerCounts.get(ownerKey) || 0) >= maxSessionsPerOwner) {
+        evictOldestOf(ownerKey, timestamp);
+      }
       const ownerCount = ownerCounts.get(ownerKey) || 0;
       const payloadBytes = bufferBytes(payload);
       const activeSessions = this.stats().prepared;

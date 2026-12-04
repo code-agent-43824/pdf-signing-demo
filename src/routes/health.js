@@ -5,6 +5,7 @@ const { sendSafeError } = require('../http/errors');
 const { runIsolatedProcess } = require('../runtime/process-runner');
 
 function createHealthRouter({
+  documents,
   metrics,
   operationQueue,
   results,
@@ -86,6 +87,7 @@ function createHealthRouter({
       },
       workers: queueStats,
       storage: {
+        documents: documents.stats(),
         sessions: sessions.stats(),
         results: results.stats(),
       },
@@ -108,6 +110,7 @@ function createHealthRouter({
   router.get('/metrics', (_req, res) => {
     res.type('text/plain; version=0.0.4; charset=utf-8').send(
       metrics.render({
+        documents,
         operationQueue,
         results,
         sessions,

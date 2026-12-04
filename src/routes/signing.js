@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
+const { describePdfDocument } = require('../signing/document-facts');
 const { createPreparedPdf, embedCmsSignature } = require('../signing/pades');
 const {
   CmsVerificationError,
@@ -14,6 +15,7 @@ const {
   decodeCmsBase64,
   decodePdfBase64,
   validateCompleteBody,
+  validateDocumentBody,
   validatePdfBuffer,
   validatePrepareBody,
   validateStampConfigForDocument,
@@ -97,6 +99,8 @@ function createVerificationResult(integrity, embeddedIntegrity) {
 
 function createSigningRouter({
   completeRateLimiter,
+  documentRateLimiter,
+  documents,
   formPdfPath,
   metrics,
   operationQueue,
@@ -117,6 +121,15 @@ function createSigningRouter({
     HttpError,
     scope: 'complete',
   });
+  const documentRateLimitMiddleware = createRateLimitMiddleware({
+    limiter: documentRateLimiter,
+    HttpError,
+    scope: 'document',
+  });
+  const documentRateLimit = (req, res, next) =>
+    documentRateLimitMiddleware(req, res, (error) =>
+      error ? sendSafeError(req, res, error, 'document') : next(),
+    );
   const prepareRateLimit = (req, res, next) =>
     prepareRateLimitMiddleware(req, res, (error) =>
       error ? sendSafeError(req, res, error, 'prepare') : next(),
@@ -146,6 +159,41 @@ function createSigningRouter({
       next();
     };
   }
+
+  // The browser uploads the PDF as soon as the user picks it (CLAUDE.md,
+  // "The PDF goes to the server as soon as it is chosen"): the server checks
+  // it, keeps it for previews and signing, and reports the facts the stamp
+  // positions need.
+  router.post('/document', observeRequest('document'), documentRateLimit, async (req, res) => {
+    try {
+      validateDocumentBody(req.body);
+      const sourceBuffer = decodePdfBase64(req.body.pdfBase64);
+      const stored = await operationQueue.run(
+        async () => {
+          const pdfInfo = await validatePdfBuffer(sourceBuffer);
+          metrics.observePdf(sourceBuffer.length, pdfInfo.pages);
+          const facts = describePdfDocument(pdfInfo.document);
+          const documentId = documents.create(
+            {
+              pdf: sourceBuffer,
+              pages: pdfInfo.pages,
+              downloadName: createDownloadName(req.body.sourceName),
+            },
+            ownerKeyForRequest(req),
+          );
+          return { documentId, facts };
+        },
+        {
+          key: `document:${req.ip}`,
+          signal: res.locals.requestSignal,
+        },
+      );
+      res.json({ ok: true, documentId: stored.documentId, ...stored.facts });
+    } catch (error) {
+      if (shouldSkipResponse(res, error)) return;
+      sendSafeError(req, res, createOperationError(error), 'document');
+    }
+  });
 
   router.post('/prepare', observeRequest('prepare'), prepareRateLimit, async (req, res) => {
     try {

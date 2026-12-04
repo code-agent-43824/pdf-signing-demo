@@ -294,6 +294,12 @@ POST-запросы требуют `Content-Type: application/json`. Основ�
   путей;
 - `GET /pdf-signing/api/fonts` — непрозрачные ID шрифтов и их названия;
 - `GET /pdf-signing/api/form` — исходный серверный PDF;
+- `POST /pdf-signing/api/sign/document` — PDF при выборе файла: сервер
+  проверяет его (размер, страницы, шифрование) и хранит в памяти
+  `DOCUMENT_TTL_MS`; ответ — ID документа, размеры страниц, число подписей и
+  прямоугольники видимых полей подписи (страница, `x`, `y`, ширина, высота
+  в пунктах). Новая загрузка с того же адреса сверх `DOCUMENT_MAX_PER_IP`
+  вытесняет самую старую;
 - `POST /pdf-signing/api/sign/prepare` — PDF, DER сертификата, конфигурация
   штампа и размещение; ответ содержит session ID, точные
   `contentToSignBase64`, `/ByteRange` и размер placeholder;

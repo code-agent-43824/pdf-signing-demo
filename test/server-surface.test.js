@@ -136,6 +136,7 @@ before(async () => {
       RESULTS_DIR: testResultsDir,
       PREPARE_RATE_LIMIT: '1000',
       COMPLETE_RATE_LIMIT: '1000',
+      DOCUMENT_RATE_LIMIT: '1000',
       SIGNING_CONCURRENCY: '1',
       SIGNING_MAX_QUEUE: '1',
       SIGNING_MAX_SESSIONS: '128',
@@ -511,6 +512,63 @@ test('owner-password PDF is reported as encrypted, not malformed', async () => {
     signer: validSigner(),
   });
   await assertSafeError(response, 400, 'ENCRYPTED_PDF', 'prepare');
+});
+
+test('an uploaded document is checked at once and its facts returned', async () => {
+  const fixture = (name) =>
+    fs.readFileSync(path.join(PROJECT_ROOT, 'test', 'fixtures', 'pdf', name)).toString('base64');
+  const response = await postJson('api/sign/document', {
+    pdfBase64: fixture('empty-signature-field.pdf'),
+    sourceName: 'договор.pdf',
+  });
+  assert.equal(response.status, 200);
+  assertBrowserSecurityHeaders(response);
+  const payload = await response.json();
+  assert.match(
+    payload.documentId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.deepEqual(
+    { ...payload, documentId: null },
+    {
+      ok: true,
+      documentId: null,
+      pageCount: 1,
+      pageSizes: [{ width: 595, height: 842 }],
+      signatureCount: 1,
+      signatureFields: [{ page: 1, x: 40, y: 40, width: 200, height: 80 }],
+    },
+  );
+
+  const encryptedPath = path.join(tempDir, 'owner-protected-upload.pdf');
+  execFileSync('python3', [
+    '-c',
+    'from pypdf import PdfReader, PdfWriter; import sys; w=PdfWriter(); w.append_pages_from_reader(PdfReader(sys.argv[1])); w.encrypt(user_password="", owner_password="test-only", algorithm="AES-256"); w.write(sys.argv[2])',
+    path.join(PROJECT_ROOT, 'test/fixtures/pdf/simple.pdf'),
+    encryptedPath,
+  ]);
+  await assertSafeError(
+    await postJson('api/sign/document', {
+      pdfBase64: fs.readFileSync(encryptedPath).toString('base64'),
+    }),
+    400,
+    'ENCRYPTED_PDF',
+    'document',
+  );
+  await assertSafeError(
+    await postJson('api/sign/document', {
+      pdfBase64: Buffer.from('not a pdf').toString('base64'),
+    }),
+    400,
+    'INVALID_PDF',
+    'document',
+  );
+  await assertSafeError(
+    await postJson('api/sign/document', { pdfBase64: fixture('simple.pdf'), extra: true }),
+    400,
+    'INVALID_REQUEST',
+    'document',
+  );
 });
 
 test('prepare rejects stamp page references outside the uploaded document', async () => {

@@ -4,6 +4,8 @@ function startServer({
   app,
   basePath,
   completeRateLimiter,
+  documentRateLimiter,
+  documents,
   metrics,
   port,
   prepareRateLimiter,
@@ -13,6 +15,7 @@ function startServer({
 }) {
   setInterval(() => {
     sessions.cleanup();
+    documents.cleanup();
     void results.cleanup().catch((error) => {
       metrics.recordCleanupFailure();
       console.error(
@@ -29,6 +32,7 @@ function startServer({
     });
     prepareRateLimiter.cleanup();
     completeRateLimiter.cleanup();
+    documentRateLimiter.cleanup();
   }, storageCleanupIntervalMs).unref();
 
   const server = app.listen(port, '127.0.0.1', () => {

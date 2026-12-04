@@ -46,6 +46,8 @@ const PERMISSIONS_POLICY = [
 function createApplication({
   basePath,
   completeRateLimiter,
+  documentRateLimiter,
+  documents,
   formPdfName,
   formPdfPath,
   metrics,
@@ -116,6 +118,7 @@ function createApplication({
   router.use(
     '/health',
     createHealthRouter({
+      documents,
       metrics,
       operationQueue,
       results,
@@ -136,6 +139,8 @@ function createApplication({
     '/api/sign',
     createSigningRouter({
       completeRateLimiter,
+      documentRateLimiter,
+      documents,
       formPdfPath,
       metrics,
       operationQueue,

@@ -94,6 +94,29 @@ test('session store enforces total memory and active-session limits', () => {
   );
 });
 
+test('a document store keeps the newest uploads of an owner', () => {
+  let timestamp = 1000;
+  const store = createSessionStore({
+    ttlMs: 1000,
+    maxSessions: 4,
+    maxSessionsPerOwner: 2,
+    maxMemoryBytes: 64,
+    evictOldestPerOwner: true,
+    now: () => timestamp,
+  });
+  const first = store.create({ pdf: Buffer.alloc(4) }, 'owner-a');
+  timestamp += 1;
+  const second = store.create({ pdf: Buffer.alloc(4) }, 'owner-a');
+  const other = store.create({ pdf: Buffer.alloc(4) }, 'owner-b');
+  timestamp += 1;
+  const third = store.create({ pdf: Buffer.alloc(4) }, 'owner-a');
+
+  assert.equal(store.getPrepared(first), null, 'the oldest upload of the owner is evicted');
+  for (const id of [second, third, other]) assert.ok(store.getPrepared(id));
+  assert.equal(store.stats().memoryBytes, 12);
+  assert.equal(store.stats().expired, 1);
+});
+
 test('result capabilities are reusable until expiry and cleanup removes files', async () => {
   let timestamp = 5000;
   const resultsDir = makeTempDir();
