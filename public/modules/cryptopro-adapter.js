@@ -183,8 +183,22 @@
     });
   }
 
+  const EXTENSION_MISSING_MESSAGE =
+    'Не найдено расширение CryptoPro для браузера: установите или включите его.';
+
   function createEnvironment({ loadScript, setDiagnostic }) {
     const diagnostic = (key, state, text) => setDiagnostic(key, state, text);
+
+    // Loading cadesplugin_api.js proves nothing about the extension. The
+    // loader calls this hook once the extension's own nmcades_plugin_api.js
+    // has loaded (chrome-extension:// or moz-extension://), before it asks the
+    // plugin; without the extension the plugin is never reached
+    // (docs/JOURNAL.md, 2026-12-04).
+    let extensionLoaded = false;
+    root.cadesplugin_extension_loaded_callback = () => {
+      extensionLoaded = true;
+      diagnostic('extension', 'ready', 'доступно');
+    };
 
     // cadesplugin_api.js starts a load timer that cannot be cancelled. When it
     // fires before the plugin answers, Firefox gets a modal "install the
@@ -216,13 +230,25 @@
       diagnostic('extension', 'pending', 'Проверка…');
       diagnostic('plugin', 'pending', 'Проверка…');
       diagnostic('csp', 'pending', 'Проверка…');
+      let pluginReady = false;
       try {
         await untilAborted(loadScript(), signal);
         const plugin = root.cadesplugin;
         if (!plugin) throw new Error('Скрипт cadesplugin_api.js не загрузился');
-        diagnostic('extension', 'pending', 'отдельно не подтверждено');
+        // A repeated initialization finds the loader settled: the hook ran before.
+        if (extensionLoaded) diagnostic('extension', 'ready', 'доступно');
 
-        await untilAborted(plugin, signal);
+        try {
+          await untilAborted(plugin, signal);
+        } catch (error) {
+          if (signal?.aborted || extensionLoaded) throw error;
+          const missing = new Error(EXTENSION_MISSING_MESSAGE, { cause: error });
+          missing.extensionMissing = true;
+          throw missing;
+        }
+        pluginReady = true;
+        // Only the NPAPI loader of old browsers reaches the plugin without it.
+        if (!extensionLoaded) diagnostic('extension', 'ready', 'не требуется');
         diagnostic('plugin', 'ready', 'доступен');
 
         let cspText = 'доступен';
@@ -244,9 +270,19 @@
         };
       } catch (error) {
         if (signal?.aborted) throw error;
-        diagnostic('plugin', 'error', 'недоступен');
-        diagnostic('csp', 'error', 'недоступен');
-        diagnostic('extension', 'pending', 'отдельно не подтверждено');
+        if (pluginReady) {
+          // The plugin answered; reading the certificate store through CSP failed.
+          diagnostic('csp', 'error', 'недоступен');
+        } else if (error?.extensionMissing) {
+          diagnostic('extension', 'error', 'не найдено');
+          // The plugin and CSP are reached only through the extension.
+          diagnostic('plugin', 'pending', 'не проверен');
+          diagnostic('csp', 'pending', 'не проверен');
+        } else {
+          if (!extensionLoaded) diagnostic('extension', 'pending', 'не проверено');
+          diagnostic('plugin', 'error', 'недоступен');
+          diagnostic('csp', 'pending', 'не проверен');
+        }
         throw error;
       }
     }

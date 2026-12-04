@@ -39,17 +39,26 @@ test('runtime crypto scripts are local, checksummed and SRI-pinned', () => {
   assert.match(app, /script\.crossOrigin = 'anonymous'/);
 });
 
-// Runs the pinned CryptoPro loader as Firefox without the CryptoPro extension
-// and returns its load timer and everything it appended to <body>.
-function loadCryptoProLoaderInFirefox() {
+const FIREFOX_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64; rv:156.0) Gecko/20100101 Firefox/156.0';
+const CHROME_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
+
+// Runs the pinned CryptoPro loader (as Firefox unless told otherwise) with no
+// extension answering and returns its load timer, everything it appended to
+// the document and its window message listeners.
+function loadCryptoProLoader(userAgent = FIREFOX_USER_AGENT) {
   const timers = [];
   const appended = [];
+  const messageListeners = [];
   const byId = new Map();
   const createElement = () => ({
     style: {},
     innerHTML: '',
     addEventListener() {},
     getElementsByTagName: () => [],
+    setAttribute(name, value) {
+      this[name] = value;
+    },
   });
   const body = {
     appendChild(element) {
@@ -59,10 +68,7 @@ function loadCryptoProLoaderInFirefox() {
   };
   const sandbox = {
     Promise,
-    navigator: {
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:156.0) Gecko/20100101 Firefox/156.0',
-      mimeTypes: {},
-    },
+    navigator: { userAgent, mimeTypes: {} },
     document: {
       hidden: false,
       readyState: 'complete',
@@ -76,25 +82,71 @@ function loadCryptoProLoaderInFirefox() {
       return timers.length;
     },
     postMessage() {},
-    addEventListener() {},
+    addEventListener(type, listener) {
+      if (type === 'message') messageListeners.push(listener);
+    },
   };
   sandbox.window = sandbox;
   vm.runInContext(
     fs.readFileSync(path.join(VENDOR_DIR, 'cadesplugin_api.js'), 'utf8'),
     vm.createContext(sandbox),
   );
-  return { appended, sandbox, timers };
+  return { appended, messageListeners, sandbox, timers };
 }
 
+test('CryptoPro loader calls the extension hook only once the extension script loads', async () => {
+  // public/modules/cryptopro-adapter.js reads the extension state from
+  // window.cadesplugin_extension_loaded_callback.
+  const scripts = (loader) => loader.appended.filter(({ src }) => src);
+
+  const chromeWithout = loadCryptoProLoader(CHROME_USER_AGENT);
+  let chromeCalls = 0;
+  chromeWithout.sandbox.cadesplugin_extension_loaded_callback = () => (chromeCalls += 1);
+  scripts(chromeWithout)[0].onerror({});
+  scripts(chromeWithout)[1].onerror({});
+  assert.deepEqual(
+    scripts(chromeWithout).map(({ src }) => src),
+    [
+      'chrome-extension://iifchhfnnmpdbibifmljnfjhpififfog/nmcades_plugin_api.js',
+      'chrome-extension://pfhgbfnnjiafkhfdkmpiflachepdcjod/nmcades_plugin_api.js',
+    ],
+  );
+  await assert.rejects(chromeWithout.sandbox.cadesplugin, /Плагин недоступен/);
+  assert.equal(chromeCalls, 0);
+
+  const chromeWith = loadCryptoProLoader(CHROME_USER_AGENT);
+  chromeWith.sandbox.cadesplugin_extension_loaded_callback = () => (chromeCalls += 1);
+  scripts(chromeWith)[0].onerror({});
+  scripts(chromeWith)[1].onload();
+  assert.equal(chromeCalls, 1);
+
+  const firefox = loadCryptoProLoader();
+  let firefoxCalls = 0;
+  firefox.sandbox.cadesplugin_extension_loaded_callback = () => (firefoxCalls += 1);
+  assert.deepEqual(scripts(firefox), [], 'Firefox waits for the extension to name its script');
+  for (const listener of firefox.messageListeners) {
+    listener({ data: 'cadesplugin_loaded url:moz-extension://0a1b2c/nmcades_plugin_api.js' });
+  }
+  assert.deepEqual(
+    scripts(firefox).map(({ src }) => src),
+    ['moz-extension://0a1b2c/nmcades_plugin_api.js'],
+  );
+  assert.equal(firefoxCalls, 0);
+  // What the extension's script defines; the loader asks it for the plugin next.
+  firefox.sandbox.cpcsp_chrome_nmcades = { check_chrome_plugin() {} };
+  scripts(firefox)[0].onload();
+  assert.equal(firefoxCalls, 1);
+});
+
 test('CryptoPro loader reads the install-prompt flag when its load timer fires', async () => {
-  const silenced = loadCryptoProLoaderInFirefox();
+  const silenced = loadCryptoProLoader();
   assert.equal(silenced.timers.length, 1);
   silenced.sandbox.cadesplugin_skip_extension_install = true;
   silenced.timers[0]();
   assert.deepEqual(silenced.appended, []);
   await assert.rejects(silenced.sandbox.cadesplugin, /Истекло время ожидания загрузки плагина/);
 
-  const prompting = loadCryptoProLoaderInFirefox();
+  const prompting = loadCryptoProLoader();
   prompting.timers[0]();
   assert.deepEqual(
     prompting.appended.map(({ id }) => id),

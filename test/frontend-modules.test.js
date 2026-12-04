@@ -452,6 +452,8 @@ test('CryptoPro environment owns plugin discovery, diagnostics and certificate r
   const environment = window.PdfSigningCryptoPro.createEnvironment({
     async loadScript() {
       scriptLoads += 1;
+      // What cadesplugin_api.js does once the extension's script has loaded.
+      window.cadesplugin_extension_loaded_callback();
     },
     setDiagnostic(key, state, text) {
       diagnostics.set(key, { state, text });
@@ -465,10 +467,7 @@ test('CryptoPro environment owns plugin discovery, diagnostics and certificate r
   assert.equal(snapshot.client, plugin);
   assert.deepEqual(Array.from(snapshot.certificates), []);
   assert.deepEqual({ ...snapshot.skippedCertificates }, { unreadable: 1 });
-  assert.deepEqual(diagnostics.get('extension'), {
-    state: 'pending',
-    text: 'отдельно не подтверждено',
-  });
+  assert.deepEqual(diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
   assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступен' });
   assert.deepEqual(diagnostics.get('csp'), { state: 'ready', text: '5.0' });
   assert.equal(
@@ -513,23 +512,80 @@ test('CryptoPro CSP version is awaited through the async plugin API', async () =
   assert.deepEqual(diagnostics.get('csp'), { state: 'ready', text: '5.0.13000' });
 });
 
-test('CryptoPro loader alone never proves the extension is installed', async () => {
-  const window = loadBrowserModules(['certificates.js', 'cryptopro-adapter.js']);
-  const diagnostics = new Map();
-  const environment = window.PdfSigningCryptoPro.createEnvironment({
-    async loadScript() {
-      window.cadesplugin = Promise.reject(new Error('CryptoPro extension missing'));
-    },
-    setDiagnostic(key, state, text) {
-      diagnostics.set(key, { state, text });
-    },
+test('CryptoPro diagnostics tell a missing extension from a missing plugin or CSP', async () => {
+  const setUp = (loadScript) => {
+    const window = loadBrowserModules(['certificates.js', 'cryptopro-adapter.js']);
+    const diagnostics = new Map();
+    const environment = window.PdfSigningCryptoPro.createEnvironment({
+      loadScript: () => loadScript(window),
+      setDiagnostic(key, state, text) {
+        diagnostics.set(key, { state, text });
+      },
+    });
+    const states = () =>
+      Object.fromEntries(
+        [...diagnostics].map(([key, { state, text }]) => [key, `${state}: ${text}`]),
+      );
+    return { environment, states, window };
+  };
+
+  // The loader alone proves nothing: without the extension hook the plugin was
+  // never reached, so only the extension is reported missing.
+  const withoutExtension = setUp(async (window) => {
+    window.cadesplugin = Promise.reject('Плагин недоступен');
   });
-  await assert.rejects(environment.initialize(), /extension missing/);
-  assert.deepEqual(diagnostics.get('extension'), {
-    state: 'pending',
-    text: 'отдельно не подтверждено',
+  await assert.rejects(withoutExtension.environment.initialize(), (error) => {
+    assert.equal(
+      withoutExtension.environment.describeError(error),
+      'Не найдено расширение CryptoPro для браузера: установите или включите его.',
+    );
+    return true;
   });
-  assert.equal(diagnostics.get('plugin').state, 'error');
+  assert.deepEqual(withoutExtension.states(), {
+    extension: 'error: не найдено',
+    plugin: 'pending: не проверен',
+    csp: 'pending: не проверен',
+  });
+
+  const withoutPlugin = setUp(async (window) => {
+    window.cadesplugin_extension_loaded_callback();
+    window.cadesplugin = Promise.reject(new Error('Истекло время ожидания загрузки плагина'));
+  });
+  await assert.rejects(withoutPlugin.environment.initialize(), /Истекло время ожидания/);
+  assert.deepEqual(withoutPlugin.states(), {
+    extension: 'ready: доступно',
+    plugin: 'error: недоступен',
+    csp: 'pending: не проверен',
+  });
+  // The loader settles once: a repeated check still knows the extension loaded.
+  await assert.rejects(withoutPlugin.environment.initialize(), /Истекло время ожидания/);
+  assert.equal(withoutPlugin.states().extension, 'ready: доступно');
+
+  const storeFailure = setUp(async (window) => {
+    window.cadesplugin_extension_loaded_callback();
+    window.cadesplugin = {
+      async CreateObjectAsync(name) {
+        if (name === 'CAdESCOM.About') return { CSPVersion: '5.0' };
+        throw new Error('store error');
+      },
+    };
+  });
+  await assert.rejects(storeFailure.environment.initialize(), /store error/);
+  assert.deepEqual(storeFailure.states(), {
+    extension: 'ready: доступно',
+    plugin: 'ready: доступен',
+    csp: 'error: недоступен',
+  });
+
+  const loaderFailure = setUp(async () => {
+    throw new Error('Не удалось загрузить скрипт cryptopro.');
+  });
+  await assert.rejects(loaderFailure.environment.initialize(), /Не удалось загрузить скрипт/);
+  assert.deepEqual(loaderFailure.states(), {
+    extension: 'pending: не проверено',
+    plugin: 'error: недоступен',
+    csp: 'pending: не проверен',
+  });
 });
 
 test('aborted CryptoPro initialization stops waiting and silences the vendor overlay', async () => {

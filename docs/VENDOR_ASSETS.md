@@ -28,6 +28,13 @@ JavaScript из сети запрещает CSP приложения. Точны
 переключении на Рутокен (`public/modules/cryptopro-adapter.js`). Это
 поведение закрепляет `test/vendor-assets.test.js`.
 
+После загрузки скрипта самого расширения (`nmcades_plugin_api.js`) и до
+обращения к плагину загрузчик вызывает
+`window.cadesplugin_extension_loaded_callback` — в Chrome и в Firefox. По
+этому хуку адаптер показывает состояние расширения: был вызов —
+«доступно», плагин не ответил без вызова — «не найдено». Это поведение тоже
+закрепляет `test/vendor-assets.test.js`.
+
 ### Адаптер Рутокен Плагина `rutoken-plugin.min.js`
 
 - Пакет: `@aktivco/rutoken-plugin@1.0.9`.
