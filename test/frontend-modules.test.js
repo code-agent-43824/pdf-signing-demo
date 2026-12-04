@@ -136,6 +136,22 @@ test('certificate helpers preserve date, key-usage and DN boundaries', () => {
     'Иванов, Иван',
   );
   assert.equal(certificates.getCertificateIssuerLabel('OU=УЦ, O=Организация'), 'Организация');
+  // The issuer of the CryptoPro test CA as the plugin reports it (check of
+  // 2026-12-04): a quoted value keeps a quote mark as two.
+  const testCaIssuer =
+    'CN="Тестовый УЦ ООО ""КРИПТО-ПРО""", O="ООО ""КРИПТО-ПРО""", L=Москва, C=RU';
+  assert.equal(
+    certificates.getCertificateIssuerLabel(testCaIssuer),
+    'Тестовый УЦ ООО "КРИПТО-ПРО"',
+  );
+  assert.deepEqual(
+    { ...certificates.parseDistinguishedName(testCaIssuer) },
+    { CN: 'Тестовый УЦ ООО "КРИПТО-ПРО"', O: 'ООО "КРИПТО-ПРО"', L: 'Москва', C: 'RU' },
+  );
+  assert.equal(
+    certificates.getCertificateCommonName('CN="Иванов ""Иван""", O=Компания'),
+    'Иванов "Иван"',
+  );
 
   const skipped = certificates.createSkippedCounter();
   assert.equal(certificates.describeSkippedCertificates(skipped.counts), '');
@@ -348,7 +364,7 @@ test('CryptoPro offers only usable store certificates and counts the hidden ones
     },
   });
   const store = [
-    certificate('usable'),
+    certificate('usable', { IssuerName: 'CN="Тестовый УЦ ООО ""КРИПТО-ПРО""", C=RU' }),
     certificate('expired', { ValidToDate: new Date(Date.now() - day).toISOString() }),
     certificate('future', { ValidFromDate: new Date(Date.now() + day).toISOString() }),
     certificate('keyless', { HasPrivateKey: false }),
@@ -383,6 +399,7 @@ test('CryptoPro offers only usable store certificates and counts the hidden ones
     Array.from(offered, (item) => item.label),
     ['usable'],
   );
+  assert.equal(offered[0].issuerLabel, 'Тестовый УЦ ООО "КРИПТО-ПРО"');
   assert.deepEqual(
     { ...skipped.counts },
     { validity: 2, privateKey: 1, keyUsage: 1, unreadable: 1 },

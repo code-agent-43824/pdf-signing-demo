@@ -37,6 +37,13 @@
     return result;
   }
 
+  // A quoted value of a DN string from the CryptoPro plugin keeps a quote
+  // mark as two: CN="ООО ""Ромашка""" is ООО "Ромашка".
+  function unquoteDnValue(value) {
+    if (value.length < 2 || !value.startsWith('"') || !value.endsWith('"')) return value;
+    return value.slice(1, -1).replace(/""/g, '"');
+  }
+
   function parseDistinguishedName(value) {
     const source = String(value || '').trim();
     if (!source) return {};
@@ -49,10 +56,7 @@
         const separatorIndex = part.indexOf('=');
         if (separatorIndex === -1) return accumulator;
         const key = part.slice(0, separatorIndex).trim();
-        const valuePart = part
-          .slice(separatorIndex + 1)
-          .trim()
-          .replace(/^"|"$/g, '');
+        const valuePart = unquoteDnValue(part.slice(separatorIndex + 1).trim());
         if (key) accumulator[key] = valuePart;
         return accumulator;
       }, {});
