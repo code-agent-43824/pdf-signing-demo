@@ -247,12 +247,8 @@ function getCertificateKey(certificate, mode = state.activeCryptoStack) {
 }
 
 function requestRutokenEnvironmentRefresh(options = {}) {
-  if (state.activeCryptoStack !== 'rutoken') {
+  if (state.activeCryptoStack !== 'rutoken' || !state.cryptoProviders.rutoken.client) {
     return Promise.resolve();
-  }
-  if (!state.cryptoProviders.rutoken.client) {
-    // The extension may have started after the page opened: look for it again.
-    return cryptoEnvironments.rutoken.isExtensionMissing() ? initRutoken() : Promise.resolve();
   }
   return cryptoEnvironments.rutoken
     .refresh()
@@ -649,7 +645,6 @@ async function runRutokenInitialization() {
   const environment = cryptoEnvironments.rutoken;
   const provider = state.cryptoProviders.rutoken;
   provider.checked = true;
-  environment.cancelExtensionRecheck();
   try {
     applyRutokenSnapshot(await environment.initialize());
   } catch (error) {
@@ -660,23 +655,15 @@ async function runRutokenInitialization() {
     if (state.activeCryptoStack === 'rutoken') {
       syncActiveProviderState();
       setStatus(
-        `Не удалось инициализировать Рутокен: ${environment.describeError(error)}${scheduleRutokenExtensionRecheck()}`,
+        `Не удалось инициализировать Рутокен: ${environment.describeError(error)}${
+          // The browser adds an extension only to pages loaded after it started.
+          environment.isExtensionMissing()
+            ? ' Если расширение установлено, перезагрузите страницу.'
+            : ''
+        }`,
       );
     }
   }
-}
-
-// Returns the sentence the status line adds about the next extension check.
-function scheduleRutokenExtensionRecheck() {
-  const environment = cryptoEnvironments.rutoken;
-  if (!environment.isExtensionMissing()) return '';
-  const delay = environment.scheduleExtensionRecheck(() => {
-    if (state.activeCryptoStack === 'rutoken') void initRutoken();
-  });
-  if (delay === null) {
-    return ' Если браузер или расширение только что запущены, перезагрузите страницу.';
-  }
-  return ` Повторная проверка через ${Math.round(delay / 1000)} с.`;
 }
 
 async function initActiveCryptoStack({ force = false } = {}) {
@@ -710,7 +697,6 @@ async function switchCryptoStack(mode) {
   if (state.activeCryptoStack === 'cryptopro') {
     stopCryptoProInitialization();
   }
-  cryptoEnvironments.rutoken.cancelExtensionRecheck({ resetAttempts: true });
   state.activeCryptoStack = mode;
   state.selectedCertificate = null;
   syncCryptoStackControls();

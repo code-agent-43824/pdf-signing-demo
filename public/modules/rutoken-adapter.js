@@ -360,11 +360,24 @@
   };
 
   // rutoken-plugin.min.js looks for the extension's page object once, when it
-  // runs, and otherwise answers «no extension» for good. A page opened before
-  // the browser started the extension would keep that answer, so after it the
-  // script is run again and the check repeated with growing pauses (and when
-  // the tab regains focus, see public/app.js).
-  const EXTENSION_RECHECK_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
+  // runs. The Chrome build of the extension (1.1.0.0) declares content.js in
+  // its manifest but registers inject.js, which creates that object, from its
+  // service worker on every start: a page loaded before the registration has
+  // content.js and never gets inject.js (docs/JOURNAL.md, 2026-12-04). Such a
+  // page creates the object itself, as inject.js does; its initialize() asks
+  // content.js for the extension's webpage.js, which completes the object.
+  // content.js answers at once or is not in the page; the page protocol is
+  // described in docs/VENDOR_ASSETS.md.
+  const EXTENSION_OBJECT_ID = 'C3B7563B-BF85-45B7-88FC-7CFF1BD3C2DB';
+  const CHROME_EXTENSION_ID = 'ohedcglhbbfdgaogjhcclacoccbagkjg';
+  const EXTENSION_BRIDGE_TIMEOUT_MS = 3000;
+  const EXTENSION_MISSING_MESSAGE = "Не найдено расширение 'Адаптер Рутокен Плагина'.";
+
+  function extensionMissingError() {
+    const error = new Error(EXTENSION_MISSING_MESSAGE);
+    error.extensionMissing = true;
+    return error;
+  }
 
   function createEnvironment({
     document,
@@ -378,8 +391,6 @@
     let monitorAttached = false;
     let monitorTimer = null;
     let extensionMissing = false;
-    let extensionRecheckTimer = null;
-    let extensionRechecks = 0;
     const diagnostic = (key, state, text) => setDiagnostic(key, state, text);
 
     // `component` names the diagnostic that turns into «не отвечает».
@@ -510,24 +521,52 @@
       return extensionMissing;
     }
 
-    function cancelExtensionRecheck({ resetAttempts = false } = {}) {
-      if (extensionRecheckTimer) cancelSchedule(extensionRecheckTimer);
-      extensionRecheckTimer = null;
-      if (resetAttempts) extensionRechecks = 0;
-    }
-
-    // Returns the pause before the next check, or null once the pauses are
-    // used up.
-    function scheduleExtensionRecheck(callback) {
-      cancelExtensionRecheck();
-      const delay = EXTENSION_RECHECK_DELAYS_MS[extensionRechecks];
-      if (delay === undefined) return null;
-      extensionRechecks += 1;
-      extensionRecheckTimer = schedule(() => {
-        extensionRecheckTimer = null;
-        callback();
-      }, delay);
-      return delay;
+    // Stands in for inject.js when it has not run (see EXTENSION_OBJECT_ID).
+    function installExtensionBridge() {
+      if (!root.chrome || root[EXTENSION_OBJECT_ID]) return;
+      const extension = {};
+      extension.initialize = () =>
+        new Promise((resolve, reject) => {
+          const answered = () => {
+            root.removeEventListener('message', onMessage);
+            cancelSchedule(timer);
+          };
+          const onMessage = (event) => {
+            const message = event?.data?.rutoken;
+            if (
+              event.source === root
+              && message?.ext === CHROME_EXTENSION_ID
+              && message.source === 'content'
+            )
+              answered();
+          };
+          const timer = schedule(() => {
+            root.removeEventListener('message', onMessage);
+            if (root[EXTENSION_OBJECT_ID] === extension) {
+              delete root[EXTENSION_OBJECT_ID];
+              delete root[CHROME_EXTENSION_ID];
+            }
+            reject(extensionMissingError());
+          }, EXTENSION_BRIDGE_TIMEOUT_MS);
+          root.addEventListener('message', onMessage);
+          // webpage.js settles initialization through this field.
+          extension.initializePromise = {
+            resolve(value) {
+              answered();
+              resolve(value);
+            },
+            reject(reason) {
+              answered();
+              reject(reason);
+            },
+          };
+          root.postMessage(
+            { rutoken: { ext: CHROME_EXTENSION_ID, source: 'webpage', action: 'initialize' } },
+            '*',
+          );
+        });
+      root[EXTENSION_OBJECT_ID] = extension;
+      root[CHROME_EXTENSION_ID] = extension;
     }
 
     async function initialize() {
@@ -535,6 +574,7 @@
       diagnostic('plugin', 'pending', 'Проверка…');
       diagnostic('token', 'pending', 'Проверка…');
       try {
+        installExtensionBridge();
         // After «no extension» the vendor script has to run again to look for it.
         await loadScript({ reload: extensionMissing });
         extensionMissing = false;
@@ -543,9 +583,7 @@
         await withResponseTimeout(root.rutoken.ready, 'extension');
         if (root.chrome || typeof root.InstallTrigger !== 'undefined') {
           if (!(await withResponseTimeout(root.rutoken.isExtensionInstalled(), 'extension'))) {
-            diagnostic('extension', 'error', 'не найдено');
-            extensionMissing = true;
-            throw new Error("Не найдено расширение 'Адаптер Рутокен Плагина'.");
+            throw extensionMissingError();
           }
           diagnostic('extension', 'ready', 'доступно');
         } else {
@@ -558,7 +596,6 @@
         const plugin = await withResponseTimeout(root.rutoken.loadPlugin(), 'plugin');
         if (!plugin?.valid) throw new Error('Не удалось загрузить Рутокен Плагин.');
         client = plugin;
-        cancelExtensionRecheck({ resetAttempts: true });
         diagnostic('plugin', 'ready', 'доступен');
         attachTokenMonitor(plugin);
         return refresh();
@@ -570,7 +607,9 @@
         monitorTimer = null;
         diagnostic('plugin', 'error', 'недоступен');
         diagnostic('token', 'error', 'не найден');
-        if (!root.rutoken) diagnostic('extension', 'error', 'не найдено');
+        if (error?.extensionMissing) extensionMissing = true;
+        if (!root.rutoken || error?.extensionMissing)
+          diagnostic('extension', 'error', 'не найдено');
         if (error?.unresponsiveComponent)
           diagnostic(error.unresponsiveComponent, 'error', 'не отвечает');
         throw error;
@@ -579,13 +618,11 @@
 
     return Object.freeze({
       bindRefreshEvents,
-      cancelExtensionRecheck,
       describeError,
       initialize,
       isExtensionMissing,
       isOperational,
       refresh,
-      scheduleExtensionRecheck,
     });
   }
 

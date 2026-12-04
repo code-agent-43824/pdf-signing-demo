@@ -967,17 +967,47 @@ test('Rutoken environment owns discovery, refresh events and debounced token mon
   assert.deepEqual(diagnostics.get('extension'), { state: 'error', text: 'не найдено' });
 });
 
-test('Rutoken environment reruns the vendor script and rechecks a missing extension', async () => {
-  const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
-  const diagnostics = new Map();
-  const loads = [];
+// The adapter runs with the pinned rutoken-plugin.min.js in a context whose
+// global object is the window, as in a browser.
+function createRutokenPage({ chrome = true } = {}) {
+  const vendorSource = fs.readFileSync(
+    path.resolve(MODULE_DIR, '..', 'vendor', 'rutoken-plugin.min.js'),
+    'utf8',
+  );
+  const listeners = new Set();
+  const posted = [];
   const timers = new Map();
   let nextTimer = 1;
-  window.chrome = {};
+  const window = {
+    Promise,
+    navigator: { mimeTypes: {} },
+    addEventListener(type, listener) {
+      if (type === 'message') listeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === 'message') listeners.delete(listener);
+    },
+    postMessage(data) {
+      // A plain copy: objects from the vm context fail deepEqual across realms.
+      posted.push(JSON.parse(JSON.stringify(data)));
+      setImmediate(() => {
+        for (const listener of [...listeners]) listener({ source: window, data });
+      });
+    },
+  };
+  window.window = window;
+  if (chrome) window.chrome = {};
+  const context = vm.createContext(window);
+  for (const name of ['certificates.js', 'rutoken-adapter.js']) {
+    vm.runInContext(fs.readFileSync(path.join(MODULE_DIR, name), 'utf8'), context);
+  }
+  const loads = [];
+  const diagnostics = new Map();
   const environment = window.PdfSigningRutoken.createEnvironment({
     document: { hidden: false, addEventListener() {} },
     async loadScript(options) {
       loads.push({ ...options });
+      vm.runInContext(vendorSource, context);
     },
     setDiagnostic(key, state, text) {
       diagnostics.set(key, { state, text });
@@ -991,36 +1021,6 @@ test('Rutoken environment reruns the vendor script and rechecks a missing extens
       timers.delete(timer);
     },
   });
-
-  window.rutoken = {
-    ready: Promise.resolve(),
-    async isExtensionInstalled() {
-      return false;
-    },
-  };
-  await assert.rejects(environment.initialize(), /Не найдено расширение/);
-  assert.equal(environment.isExtensionMissing(), true);
-  assert.deepEqual(loads, [{ reload: false }]);
-
-  const delays = [];
-  let rechecks = 0;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    delays.push(environment.scheduleExtensionRecheck(() => (rechecks += 1)));
-  }
-  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 15000, null]);
-  assert.equal(timers.size, 0, 'a new schedule cancels the pending one; none is left after null');
-  environment.cancelExtensionRecheck({ resetAttempts: true });
-  assert.equal(
-    environment.scheduleExtensionRecheck(() => (rechecks += 1)),
-    1000,
-  );
-  const [[firedTimer, { callback: fire, delay: firedDelay }]] = [...timers.entries()];
-  timers.delete(firedTimer);
-  fire();
-  assert.equal(firedDelay, 1000);
-  assert.equal(rechecks, 1);
-
-  // The extension object appeared: the rerun vendor script now reports it.
   const plugin = {
     valid: true,
     ENUMERATE_DEVICES_LIST: 'list',
@@ -1032,33 +1032,117 @@ test('Rutoken environment reruns the vendor script and rechecks a missing extens
       return [];
     },
   };
-  window.rutoken = {
-    ready: Promise.resolve(),
-    async isExtensionInstalled() {
-      return true;
-    },
-    async isPluginInstalled() {
-      return true;
-    },
-    async loadPlugin() {
-      return plugin;
+  // What content.js and webpage.js of the extension's Chrome build do after
+  // the page asks for initialization.
+  function installContentScript() {
+    window.addEventListener('message', (event) => {
+      const message = event.data?.rutoken;
+      if (
+        message?.ext !== EXTENSION_ID
+        || message.source !== 'webpage'
+        || message.action !== 'initialize'
+      )
+        return;
+      const extension = window[EXTENSION_OBJECT_ID];
+      window.postMessage({
+        rutoken: { ext: EXTENSION_ID, source: 'content', event: 'created', port: 'FireWyrmPort1' },
+      });
+      // webpage.js finishes after the wyrmhole it asked for is created.
+      setImmediate(() => {
+        extension.isPluginInstalled = async () => true;
+        extension.loadPlugin = async () => plugin;
+        delete extension.initialize;
+        extension.initializePromise.resolve();
+        delete extension.initializePromise;
+      });
+    });
+  }
+  function fireTimer(delay) {
+    const entry = [...timers.entries()].find(([, timer]) => timer.delay === delay);
+    assert.ok(entry, `a pending ${delay} ms timer`);
+    timers.delete(entry[0]);
+    entry[1].callback();
+  }
+  return {
+    diagnostics,
+    environment,
+    fireTimer,
+    installContentScript,
+    loads,
+    posted,
+    timers,
+    window,
+  };
+}
+
+const EXTENSION_OBJECT_ID = 'C3B7563B-BF85-45B7-88FC-7CFF1BD3C2DB';
+const EXTENSION_ID = 'ohedcglhbbfdgaogjhcclacoccbagkjg';
+const INITIALIZE_REQUEST = {
+  rutoken: { ext: EXTENSION_ID, source: 'webpage', action: 'initialize' },
+};
+
+test('Rutoken environment asks content.js itself when inject.js has not run', async () => {
+  const page = createRutokenPage();
+  page.installContentScript();
+
+  const snapshot = await page.environment.initialize();
+  assert.equal(snapshot.ready, true);
+  assert.deepEqual(page.diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
+  assert.deepEqual(page.diagnostics.get('plugin'), { state: 'ready', text: 'доступен' });
+  assert.deepEqual(page.loads, [{ reload: false }]);
+  assert.deepEqual(page.posted[0], INITIALIZE_REQUEST);
+  assert.equal(page.window[EXTENSION_ID], page.window[EXTENSION_OBJECT_ID]);
+  assert.equal(page.environment.isExtensionMissing(), false);
+  assert.deepEqual(
+    [...page.timers.values()].filter(({ delay }) => delay === 3000),
+    [],
+    'the answer of content.js cancels the bridge timeout',
+  );
+});
+
+test('Rutoken environment reports a missing extension when content.js does not answer', async () => {
+  const page = createRutokenPage();
+  const initialization = page.environment.initialize();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(page.posted, [INITIALIZE_REQUEST]);
+  page.fireTimer(3000);
+  await assert.rejects(initialization, /Не найдено расширение/);
+  assert.deepEqual(page.diagnostics.get('extension'), { state: 'error', text: 'не найдено' });
+  assert.equal(page.environment.isExtensionMissing(), true);
+  assert.equal(page.window[EXTENSION_OBJECT_ID], undefined);
+  assert.equal(page.window[EXTENSION_ID], undefined);
+
+  // A later initialization builds a new bridge and runs the vendor script again.
+  page.installContentScript();
+  const snapshot = await page.environment.initialize();
+  assert.equal(snapshot.ready, true);
+  assert.deepEqual(page.loads, [{ reload: false }, { reload: true }]);
+  assert.equal(page.environment.isExtensionMissing(), false);
+});
+
+test('Rutoken environment keeps the object of inject.js and adds no bridge outside Chrome', async () => {
+  const page = createRutokenPage();
+  page.installContentScript();
+  const injected = {
+    initialize() {
+      return new Promise((resolve) => {
+        this.initializePromise = { resolve };
+        page.window.postMessage(INITIALIZE_REQUEST);
+      });
     },
   };
-  environment.scheduleExtensionRecheck(() => {});
-  const snapshot = await environment.initialize();
-  assert.deepEqual(loads, [{ reload: false }, { reload: true }]);
-  assert.equal(snapshot.ready, true);
-  assert.equal(environment.isExtensionMissing(), false);
-  assert.equal(timers.size, 0, 'success cancels a pending recheck');
-  assert.deepEqual(diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
-  assert.equal(
-    environment.scheduleExtensionRecheck(() => {}),
-    1000,
-    'success resets the pauses',
-  );
+  page.window[EXTENSION_OBJECT_ID] = injected;
+  assert.equal((await page.environment.initialize()).ready, true);
+  assert.equal(page.window[EXTENSION_OBJECT_ID], injected);
+  assert.equal(page.window[EXTENSION_ID], undefined);
 
-  await environment.initialize();
-  assert.deepEqual(loads.at(-1), { reload: false });
+  const firefox = createRutokenPage({ chrome: false });
+  firefox.window.InstallTrigger = {};
+  await assert.rejects(firefox.environment.initialize(), /Не найдено расширение/);
+  assert.deepEqual(firefox.posted, []);
+  assert.equal(firefox.window[EXTENSION_OBJECT_ID], undefined);
+  assert.deepEqual(firefox.diagnostics.get('extension'), { state: 'error', text: 'не найдено' });
+  assert.equal(firefox.environment.isExtensionMissing(), true);
 });
 
 test('Rutoken initialization reports an extension or plugin that never answers', async () => {
