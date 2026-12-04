@@ -216,13 +216,24 @@ shape.
   certificate written to the token without a category is not invisible. The
   same validity and key-usage filters apply, and the key is checked after
   PIN, before signing (`docs/JOURNAL.md`).
-- **Encrypted-PDF classification stays after signing confirmation.** Owner
-  decision (2026-09-29): the browser rejects oversized and non-PDF input on
-  selection; the server classifies encryption after confirmation but before
-  token access or signing. Do not add an early upload or a client PDF parser
-  solely to move this warning earlier: early upload changes the document's
-  disclosure timing, while a client parser adds maintenance without changing
-  signature safety (`docs/PLAN.md`, P2-8).
+- **The new design is rebuilt on the current stack.** Owner decision
+  (2026-12-04): the Figma Make prototype (React, Tailwind) is a visual and
+  UX reference only; no React, bundler or build step. The old UI is not
+  kept; a rollback goes through git (tag `beforenewdesign`). Plan:
+  `docs/PLAN.md`, "Новый дизайн".
+- **The PDF goes to the server as soon as it is chosen.** Owner decision
+  (2026-12-04), reversing the 2026-09-29 one (`docs/PLAN.md`, P2-8): the
+  server checks the PDF on selection and renders the stamp preview before
+  signing, so the document is disclosed before the signing confirmation.
+  No client PDF parser: page facts come from the server.
+- **The stamp shows the browser's local time.** Owner decision (2026-12-04):
+  the time on the stamp is the user's wall-clock time as the browser sends
+  it; every other stamp value still comes from the certificate, never from
+  the client.
+- **The user places the stamp.** Owner decision (2026-12-04): the server
+  reports facts (visible signature fields) and never picks a slot; the UI
+  marks occupied positions and preselects the first free one, and guesses
+  nothing when there are no facts.
 - **`trust` and `qualified` stay `not_checked`.** The product boundary is
   integrity: chain, validity, revocation, key usage and a qualified-signature
   policy are not checked, so reporting more would be a false success
