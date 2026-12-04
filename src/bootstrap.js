@@ -9,6 +9,7 @@ function startServer({
   metrics,
   port,
   prepareRateLimiter,
+  previewRateLimiter,
   results,
   sessions,
   storageCleanupIntervalMs,
@@ -33,6 +34,7 @@ function startServer({
     prepareRateLimiter.cleanup();
     completeRateLimiter.cleanup();
     documentRateLimiter.cleanup();
+    previewRateLimiter.cleanup();
   }, storageCleanupIntervalMs).unref();
 
   const server = app.listen(port, '127.0.0.1', () => {

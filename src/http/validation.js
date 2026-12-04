@@ -408,6 +408,28 @@ const documentSchema = {
   },
 };
 
+const DOCUMENT_ID_SCHEMA = {
+  type: 'string',
+  maxLength: 64,
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+};
+
+const previewSchema = {
+  $id: 'https://pdf-signing-demo.local/schemas/preview.json',
+  type: 'object',
+  additionalProperties: false,
+  required: ['documentId', 'signer'],
+  properties: {
+    documentId: DOCUMENT_ID_SCHEMA,
+    stampConfig: { $ref: stampConfigSchema.$id },
+    requestedStampPosition: {
+      type: 'string',
+      enum: ['left', 'center-left', 'center-right', 'right'],
+    },
+    signer: { $ref: signerSchema.$id },
+  },
+};
+
 const completeSchema = {
   $id: 'https://pdf-signing-demo.local/schemas/complete.json',
   type: 'object',
@@ -432,6 +454,7 @@ ajv.addSchema(signerSchema);
 const validatePrepareSchema = ajv.compile(prepareSchema);
 const validateCompleteSchema = ajv.compile(completeSchema);
 const validateDocumentSchema = ajv.compile(documentSchema);
+const validatePreviewSchema = ajv.compile(previewSchema);
 const validateStampConfigSchema = ajv.getSchema(stampConfigSchema.$id);
 
 function assertSchema(validator, value, label) {
@@ -540,6 +563,13 @@ function validateCompleteBody(body) {
 
 function validateDocumentBody(body) {
   assertSchema(validateDocumentSchema, body, 'document');
+}
+
+function validatePreviewBody(body) {
+  assertSchema(validatePreviewSchema, body, 'preview');
+  if (body.stampConfig) {
+    validateStampConfig(body.stampConfig);
+  }
 }
 
 function validateStampConfigForDocument(config, pageCount) {
@@ -673,6 +703,7 @@ module.exports = {
   validateDocumentBody,
   validatePdfBuffer,
   validatePrepareBody,
+  validatePreviewBody,
   validateStampConfig,
   validateStampConfigForDocument,
 };

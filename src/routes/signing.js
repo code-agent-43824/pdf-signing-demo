@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
@@ -18,6 +19,7 @@ const {
   validateDocumentBody,
   validatePdfBuffer,
   validatePrepareBody,
+  validatePreviewBody,
   validateStampConfigForDocument,
 } = require('../http/validation');
 const {
@@ -106,11 +108,15 @@ function createSigningRouter({
   operationQueue,
   ownerKeyForRequest,
   prepareRateLimiter,
+  previewRateLimiter,
   results,
   sessions,
   stampConfiguration,
 }) {
   const router = express.Router();
+  // Certificates inspected for one stored document, so that each preview
+  // does not start the verifier again.
+  const MAX_SIGNERS_PER_DOCUMENT = 4;
   const prepareRateLimitMiddleware = createRateLimitMiddleware({
     limiter: prepareRateLimiter,
     HttpError,
@@ -129,6 +135,15 @@ function createSigningRouter({
   const documentRateLimit = (req, res, next) =>
     documentRateLimitMiddleware(req, res, (error) =>
       error ? sendSafeError(req, res, error, 'document') : next(),
+    );
+  const previewRateLimitMiddleware = createRateLimitMiddleware({
+    limiter: previewRateLimiter,
+    HttpError,
+    scope: 'preview',
+  });
+  const previewRateLimit = (req, res, next) =>
+    previewRateLimitMiddleware(req, res, (error) =>
+      error ? sendSafeError(req, res, error, 'preview') : next(),
     );
   const prepareRateLimit = (req, res, next) =>
     prepareRateLimitMiddleware(req, res, (error) =>
@@ -158,6 +173,50 @@ function createSigningRouter({
       );
       next();
     };
+  }
+
+  async function inspectSigner(certificateDer, signal) {
+    try {
+      return await inspectCertificate(certificateDer, { signal });
+    } catch (error) {
+      if (error instanceof CmsVerificationError) {
+        throw createCertificateError(error);
+      }
+      throw error;
+    }
+  }
+
+  function storedDocument(documentId) {
+    const document = documents.getPrepared(documentId);
+    if (!document) {
+      throw new HttpError(
+        404,
+        'DOCUMENT_NOT_FOUND',
+        'Документ не найден или устарел. Выберите файл ещё раз.',
+      );
+    }
+    return document;
+  }
+
+  async function signerForDocument(document, certificateDer, signal) {
+    const key = crypto.createHash('sha256').update(certificateDer).digest('hex');
+    document.signers ??= new Map();
+    if (!document.signers.has(key)) {
+      const signer = await inspectSigner(certificateDer, signal);
+      if (document.signers.size >= MAX_SIGNERS_PER_DOCUMENT) document.signers.clear();
+      document.signers.set(key, signer);
+    }
+    return document.signers.get(key);
+  }
+
+  // A requested position travels inside the stamp config the worker reads,
+  // so without a client config it goes with the server's own.
+  function serverStampConfig(stampConfig, pageCount, requestedStampPosition) {
+    validateStampConfigForDocument(stampConfig, pageCount);
+    if (stampConfig) {
+      return stampConfiguration.toServer(stampConfig, stampConfiguration.createCatalog());
+    }
+    return requestedStampPosition ? stampConfiguration.parse(stampConfiguration.read()) : null;
   }
 
   // The browser uploads the PDF as soon as the user picks it (CLAUDE.md,
@@ -192,6 +251,41 @@ function createSigningRouter({
     } catch (error) {
       if (shouldSkipResponse(res, error)) return;
       sendSafeError(req, res, createOperationError(error), 'document');
+    }
+  });
+
+  // The stamped PDF the user would sign, without a signature: the same
+  // preparation as /prepare, so the preview shows exactly the future stamp.
+  router.post('/preview', observeRequest('preview'), previewRateLimit, async (req, res) => {
+    try {
+      validatePreviewBody(req.body);
+      const certificateDer = decodeCertificateBase64(req.body.signer.certificateBase64);
+      const previewPdf = await operationQueue.run(
+        async (signal) => {
+          const document = storedDocument(req.body.documentId);
+          const signer = await signerForDocument(document, certificateDer, signal);
+          const prepared = await createPreparedPdf({
+            sourceBuffer: document.pdf,
+            signer,
+            stampConfig: serverStampConfig(
+              req.body.stampConfig,
+              document.pages,
+              req.body.requestedStampPosition,
+            ),
+            requestedStampPosition: req.body.requestedStampPosition || null,
+            signal,
+          });
+          return prepared.preparedPdf;
+        },
+        {
+          key: `preview:${req.ip}`,
+          signal: res.locals.requestSignal,
+        },
+      );
+      res.type('application/pdf').send(previewPdf);
+    } catch (error) {
+      if (shouldSkipResponse(res, error)) return;
+      sendSafeError(req, res, createOperationError(error), 'preview');
     }
   });
 

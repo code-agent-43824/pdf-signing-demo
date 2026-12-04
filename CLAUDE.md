@@ -88,7 +88,9 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
    `validatePdfBuffer`, then `describePdfDocument`
    (`src/signing/document-facts.js`: page sizes, visible signature fields);
    the PDF is kept in the `documents` store (`createSessionStore` with
-   `evictOldestPerOwner`, `src/server.js`).
+   `evictOldestPerOwner`, `src/server.js`). Each stamp change asks
+   `POST /api/sign/preview`: the same `createPreparedPdf` as `prepare`,
+   answered as the PDF itself, with no session.
 1. The browser picks a certificate; the user confirms the document name, its
    SHA-256 and the certificate fingerprint → `POST /api/sign/prepare`.
 2. `prepare` (`src/routes/signing.js`): Ajv validation, then inside

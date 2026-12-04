@@ -34,6 +34,7 @@ Environment=DOCUMENT_MAX_COUNT=16
 Environment=DOCUMENT_MAX_PER_IP=3
 Environment=DOCUMENT_MEMORY_BYTES=67108864
 Environment=DOCUMENT_RATE_LIMIT=20
+Environment=PREVIEW_RATE_LIMIT=60
 ExecStart=/home/openclaw/runtime/pdf-signing-node/bin/node src/server.js
 Restart=always
 RestartSec=3

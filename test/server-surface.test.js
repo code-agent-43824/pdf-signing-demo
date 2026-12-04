@@ -137,6 +137,7 @@ before(async () => {
       PREPARE_RATE_LIMIT: '1000',
       COMPLETE_RATE_LIMIT: '1000',
       DOCUMENT_RATE_LIMIT: '1000',
+      PREVIEW_RATE_LIMIT: '1000',
       SIGNING_CONCURRENCY: '1',
       SIGNING_MAX_QUEUE: '1',
       SIGNING_MAX_SESSIONS: '128',
@@ -568,6 +569,62 @@ test('an uploaded document is checked at once and its facts returned', async () 
     400,
     'INVALID_REQUEST',
     'document',
+  );
+});
+
+test('a preview is the stamped PDF without a signature, placed where the user chose', async () => {
+  const source = fs.readFileSync(path.join(PROJECT_ROOT, 'test', 'fixtures', 'pdf', 'simple.pdf'));
+  const uploaded = await (
+    await postJson('api/sign/document', { pdfBase64: source.toString('base64') })
+  ).json();
+
+  const response = await postJson('api/sign/preview', {
+    documentId: uploaded.documentId,
+    signer: validSigner(),
+    requestedStampPosition: 'center-left',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const preview = Buffer.from(await response.arrayBuffer());
+  assert.equal(preview.subarray(0, source.length).equals(source), true, 'an incremental update');
+  assert.match(preview.toString('latin1'), /\/ByteRange/);
+
+  // The stamp of the preview is a signature field the next upload reports.
+  const facts = await (
+    await postJson('api/sign/document', { pdfBase64: preview.toString('base64') })
+  ).json();
+  assert.equal(facts.signatureCount, 1);
+  assert.equal(facts.signatureFields.length, 1);
+  const [field] = facts.signatureFields;
+  assert.deepEqual(
+    { page: field.page, x: field.x, y: field.y, width: field.width },
+    { page: 1, x: 163, y: 24, width: 128 },
+  );
+
+  await assertSafeError(
+    await postJson('api/sign/preview', {
+      documentId: '00000000-0000-4000-8000-000000000000',
+      signer: validSigner(),
+    }),
+    404,
+    'DOCUMENT_NOT_FOUND',
+    'preview',
+  );
+  await assertSafeError(
+    await postJson('api/sign/preview', {
+      documentId: uploaded.documentId,
+      signer: { certificateBase64: Buffer.from('not a certificate').toString('base64') },
+    }),
+    400,
+    'INVALID_SIGNER_CERTIFICATE',
+    'preview',
+  );
+  await assertSafeError(
+    await postJson('api/sign/preview', { documentId: 'not-an-id', signer: validSigner() }),
+    400,
+    'INVALID_REQUEST',
+    'preview',
   );
 });
 

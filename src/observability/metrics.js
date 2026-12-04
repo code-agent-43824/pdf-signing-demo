@@ -1,4 +1,4 @@
-const OPERATIONS = new Set(['document', 'prepare', 'complete']);
+const OPERATIONS = new Set(['document', 'preview', 'prepare', 'complete']);
 
 function metricLine(name, labels, value) {
   const encodedLabels = Object.entries(labels)

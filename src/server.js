@@ -120,6 +120,10 @@ const documentRateLimiter = new FixedWindowRateLimiter({
   limit: positiveInteger(process.env.DOCUMENT_RATE_LIMIT, 20, 1, 10000),
   windowMs: rateLimitWindowMs,
 });
+const previewRateLimiter = new FixedWindowRateLimiter({
+  limit: positiveInteger(process.env.PREVIEW_RATE_LIMIT, 60, 1, 10000),
+  windowMs: rateLimitWindowMs,
+});
 const completeRateLimiter = new FixedWindowRateLimiter({
   limit: positiveInteger(process.env.COMPLETE_RATE_LIMIT, 30, 1, 10000),
   windowMs: rateLimitWindowMs,
@@ -146,6 +150,7 @@ const app = createApplication({
   operationQueue,
   ownerKeyForRequest,
   prepareRateLimiter,
+  previewRateLimiter,
   publicDir,
   results,
   resultsDir,
@@ -162,6 +167,7 @@ startServer({
   metrics,
   port: PORT,
   prepareRateLimiter,
+  previewRateLimiter,
   results,
   sessions,
   storageCleanupIntervalMs,
