@@ -135,6 +135,10 @@ QUICK_POSITION_PRESETS = {
 
 
 TEMPLATE_RE = re.compile(r'\{\s*([a-zA-Z0-9_.-]+)\s*\}')
+# Parts of a line joined by this separator drop out when they render empty or
+# repeat an earlier part, so "{signer.name} · {signer.organization}" is just the
+# name for a person and for a certificate whose CN is the organization.
+PART_SEPARATOR = ' · '
 
 
 def deep_merge(base, override):
@@ -194,6 +198,13 @@ def render_template(template, context):
         value = get_from_context(context, match.group(1))
         return str(value if value is not None else '')
 
+    if PART_SEPARATOR in template:
+        parts = []
+        for part in template.split(PART_SEPARATOR):
+            rendered = TEMPLATE_RE.sub(repl, part).strip()
+            if rendered and rendered not in parts:
+                parts.append(rendered)
+        return PART_SEPARATOR.join(parts)
     return TEMPLATE_RE.sub(repl, template)
 
 
@@ -215,6 +226,9 @@ def build_signer_context(signer):
         valid_to = 'не указан'
     return {
         'name': name,
+        'organization': normalize(
+            signer.get('subjectOrganization') or extract_dn_field(signer.get('subjectName'), 'O')
+        ),
         'issuer': issuer,
         'cert_id': cert_id,
         'valid_to': valid_to,
@@ -254,6 +268,7 @@ def build_rendered_metadata(config, signer):
                 'label': render_template(row.get('label', ''), context),
                 'value': render_template(row.get('value', ''), context),
                 'breakAnywhere': bool(row.get('breakAnywhere', False)),
+                'color': row.get('color') or None,
                 'maxLines': int(
                     row.get('maxLines') or config['appearance']['layout']['defaultMaxLines']
                 ),
@@ -347,8 +362,12 @@ def load_stamp_fonts(appearance):
 
 
 def layout_stamp_text(draw, appearance, metadata, fonts, width):
-    """Return the stamp text as (position, text, font) in image pixels."""
+    """Return the stamp text as (position, text, font, color) in image pixels.
+
+    A row without a label takes no label line.
+    """
     layout_cfg = appearance['layout']
+    text_color = appearance['textColor']
     content_left = int(layout_cfg['contentLeft'])
     content_right = width - int(layout_cfg['contentRight'])
     max_width = max(content_right - content_left, 40)
@@ -357,16 +376,15 @@ def layout_stamp_text(draw, appearance, metadata, fonts, width):
 
     for line in metadata['title_lines']:
         if line:
-            items.append(((content_left, y), line, fonts['title']))
+            items.append(((content_left, y), line, fonts['title'], text_color))
         y += int(layout_cfg['titleLineHeight'])
 
     y += int(layout_cfg['afterTitleGap'])
 
     for row in metadata['rows']:
-        label_text = f'{row["label"]}:' if row['label'] else ''
-        if label_text:
-            items.append(((content_left, y), label_text, fonts['label']))
-        y += int(layout_cfg['rowLabelGap'])
+        if row['label']:
+            items.append(((content_left, y), f'{row["label"]}:', fonts['label'], text_color))
+            y += int(layout_cfg['rowLabelGap'])
         lines = wrap_text_lines(
             draw,
             row['value'],
@@ -378,9 +396,12 @@ def layout_stamp_text(draw, appearance, metadata, fonts, width):
         if not lines:
             lines = ['']
         for idx, line in enumerate(lines):
-            items.append(((content_left, y - 2), line, fonts['value']))
+            items.append(((content_left, y - 2), line, fonts['value'], row['color'] or text_color))
             if idx < len(lines) - 1:
                 y += int(layout_cfg['valueLineHeight'])
+        if not row['label']:
+            # The next row has no label line to step over this one.
+            y += int(layout_cfg['valueLineHeight'])
         y += int(layout_cfg['rowExtraGap'])
 
     return items
@@ -400,7 +421,7 @@ def fit_stamp_height(config, metadata):
     fonts = load_stamp_fonts(appearance)
     boxes = [
         draw.textbbox(position, line, font=font)
-        for position, line, font in layout_stamp_text(
+        for position, line, font, _color in layout_stamp_text(
             draw, appearance, metadata, fonts, int(appearance['width']) * scale
         )
         if line
@@ -440,8 +461,8 @@ def render_stamp_image(config, metadata):
         )
 
     fonts = load_stamp_fonts(appearance)
-    for position, line, font in layout_stamp_text(draw, appearance, metadata, fonts, width):
-        draw.text(position, line, font=font, fill=appearance['textColor'])
+    for position, line, font, color in layout_stamp_text(draw, appearance, metadata, fonts, width):
+        draw.text(position, line, font=font, fill=color)
 
     return image
 

@@ -54,6 +54,20 @@
   font-style: normal;
 }
 
+@font-face {
+  font-family: "Inter Bold Stamp";
+  src: url("./assets/fonts/stamp/Inter%20Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Inter Regular Stamp";
+  src: url("./assets/fonts/stamp/Inter%20Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+
 * { box-sizing: border-box; }
 body {
   margin: 0;

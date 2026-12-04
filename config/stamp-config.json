@@ -1,13 +1,13 @@
 {
   "appearance": {
     "width": 128,
-    "height": 70,
+    "height": 44,
     "imageScale": 4,
-    "backgroundColor": "#F5F8FF",
-    "borderColor": "#3F68B8",
-    "borderWidth": 2,
-    "borderRadius": 26,
-    "textColor": "#0D4DC5",
+    "backgroundColor": "#FFFFFF",
+    "borderColor": "#D71920",
+    "borderWidth": 4,
+    "borderRadius": 0,
+    "textColor": "#D71920",
     "separator": {
       "enabled": false,
       "y": 56,
@@ -18,59 +18,48 @@
     },
     "fonts": {
       "title": {
-        "path": "public/assets/fonts/stamp/Roboto Condensed Medium.ttf",
-        "size": 30
+        "path": "public/assets/fonts/stamp/Inter Bold.ttf",
+        "size": 34
       },
       "label": {
-        "path": "public/assets/fonts/stamp/Roboto Condensed Medium.ttf",
-        "size": 22
+        "path": "public/assets/fonts/stamp/Inter Regular.ttf",
+        "size": 26
       },
       "value": {
-        "path": "public/assets/fonts/stamp/Roboto Condensed Medium.ttf",
-        "size": 22
+        "path": "public/assets/fonts/stamp/Inter Regular.ttf",
+        "size": 26
       }
     },
     "layout": {
-      "contentLeft": 24,
-      "contentRight": 24,
-      "startY": 12,
-      "titleLineHeight": 30,
-      "afterTitleGap": 40,
+      "contentLeft": 28,
+      "contentRight": 28,
+      "startY": 26,
+      "titleLineHeight": 42,
+      "afterTitleGap": 6,
       "rowLabelGap": 24,
-      "rowExtraGap": 20,
-      "valueLineHeight": 24,
+      "rowExtraGap": 6,
+      "valueLineHeight": 32,
       "defaultMaxLines": 2
     }
   },
   "content": {
     "title": [
-      "Документ подписан",
-      "электронной подписью"
+      "ЭЛЕКТРОННАЯ ПОДПИСЬ"
     ],
     "rows": [
       {
-        "label": "ID сертификата",
-        "value": "{signer.cert_id}",
-        "maxLines": 2,
-        "breakAnywhere": true
+        "label": "",
+        "value": "{signer.name} · {signer.organization}",
+        "maxLines": 3,
+        "breakAnywhere": false,
+        "color": "#657180"
       },
       {
-        "label": "ФИО владельца",
-        "value": "{signer.name}",
-        "maxLines": 2,
-        "breakAnywhere": false
-      },
-      {
-        "label": "Кем выдан",
-        "value": "{signer.issuer}",
-        "maxLines": 2,
-        "breakAnywhere": false
-      },
-      {
-        "label": "Срок действия",
-        "value": "{signer.valid_to}",
-        "maxLines": 2,
-        "breakAnywhere": false
+        "label": "",
+        "value": "{signing.date} · {signing.time}",
+        "maxLines": 1,
+        "breakAnywhere": false,
+        "color": "#98A2AE"
       }
     ]
   },

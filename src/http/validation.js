@@ -150,6 +150,7 @@ const stampConfigSchema = {
               value: boundedString(1024),
               maxLines: boundedInteger(1, 20),
               breakAnywhere: { type: 'boolean' },
+              color: { type: 'string', pattern: COLOR_PATTERN },
             },
           },
         },

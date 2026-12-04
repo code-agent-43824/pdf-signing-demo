@@ -137,9 +137,13 @@ def certificate_identity(certificate):
     not_after = certificate['tbs_certificate']['validity']['not_after'].native
     if not_after.tzinfo is None:
         not_after = not_after.replace(tzinfo=timezone.utc)
+    organization = subject.get('organization_name') or ''
+    if isinstance(organization, list):
+        organization = ', '.join(str(item) for item in organization)
     return {
         'certificateSha256': hashlib.sha256(cert_der).hexdigest(),
         'subjectName': subject.get('common_name') or certificate.subject.human_friendly,
+        'subjectOrganization': organization,
         'issuerName': issuer.get('common_name') or certificate.issuer.human_friendly,
         'thumbprint': hashlib.sha256(cert_der).hexdigest().upper(),
         'serialNumber': format(certificate.serial_number, 'X'),

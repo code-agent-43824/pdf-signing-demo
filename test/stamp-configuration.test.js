@@ -42,16 +42,65 @@ test('the stamp prints the browser time as is and the server time only as UTC', 
   });
 });
 
+test('the designer stamp drops empty or repeated parts and colours unlabeled rows', () => {
+  const script = `
+import json, runpy
+from pathlib import Path
+m = runpy.run_path('scripts/prepare-pyhanko.py')
+config = m['deep_merge'](m['DEFAULT_CONFIG'], json.loads(Path('config/stamp-config.json').read_text()))
+from PIL import Image, ImageDraw
+draw = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+fonts = m['load_stamp_fonts'](config['appearance'])
+def rows(subject):
+    metadata = m['build_rendered_metadata'](config, {'subjectName': subject, 'localTime': '2026-05-24T14:32:00+03:00'})
+    return metadata
+person = rows('CN=Петрова Анна Сергеевна, C=RU')
+company = rows('CN=ООО Ромашка, O=ООО Ромашка')
+employee = rows('CN=Иванов Иван Иванович, O=ООО «Альфа Трейд»')
+inspected = m['build_rendered_metadata'](config, {'subjectName': 'Иванов Иван Иванович', 'subjectOrganization': 'ООО «Альфа Трейд»', 'localTime': '2026-05-24T14:32:00+03:00'})
+items = m['layout_stamp_text'](draw, config['appearance'], employee, fonts, int(config['appearance']['width']) * 4)
+print(json.dumps({
+    'title': employee['title_lines'],
+    'person': [row['value'] for row in person['rows']],
+    'company': [row['value'] for row in company['rows']],
+    'employee': [row['value'] for row in employee['rows']],
+    'inspected': [row['value'] for row in inspected['rows']],
+    'items': [[position[1], text, color] for position, text, _font, color in items],
+}))
+`;
+  const result = JSON.parse(
+    execFileSync('python3', ['-c', script], {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+    }),
+  );
+  assert.deepEqual(result.title, ['ЭЛЕКТРОННАЯ ПОДПИСЬ']);
+  assert.deepEqual(result.person, ['Петрова Анна Сергеевна', '24.05.2026 · 14:32']);
+  assert.deepEqual(result.company, ['ООО Ромашка', '24.05.2026 · 14:32']);
+  assert.deepEqual(result.employee, [
+    'Иванов Иван Иванович · ООО «Альфа Трейд»',
+    '24.05.2026 · 14:32',
+  ]);
+  assert.deepEqual(result.inspected, result.employee, 'the verifier names the organization');
+  const colors = result.items.map(([, , color]) => color);
+  assert.deepEqual(colors, ['#D71920', '#657180', '#657180', '#98A2AE']);
+  const tops = result.items.map(([top]) => top);
+  for (let index = 1; index < tops.length; index += 1) {
+    assert.ok(tops[index] - tops[index - 1] >= 30, `line ${index} overlaps: ${tops}`);
+  }
+});
+
 test('stamp grows so that a wrapped certificate ID does not push the last row off the stamp', () => {
-  // A certificate ID is the 64-character SHA-256 and always wraps to two
-  // lines. The lowest text pixel must stay clear of the border, the height
-  // grows only as needed, and a stamp that fits keeps its configured height.
+  // A long name with a long organization wraps to three lines, more than the
+  // configured height allows. The lowest text pixel must stay clear of the
+  // border, the height grows only as needed, and a stamp that fits keeps its
+  // configured height.
   const script = `
 import json, runpy
 from pathlib import Path
 m = runpy.run_path('scripts/prepare-pyhanko.py')
 signer = {
-    'subjectName': 'CN=Иванов Иван Иванович',
+    'subjectName': 'CN=Константинопольский Александр Владиславович, O=Общество с ограниченной ответственностью «Очень длинное название компании»',
     'issuerName': 'CN=Тестовый УЦ',
     'thumbprint': 'A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90',
     'validToDate': '2027-01-01T00:00:00Z',
@@ -89,6 +138,8 @@ for name, config in (
     ('crowded', crowded),
 ):
     config['appearance']['textColor'] = '#0D4DC5'
+    for row in config['content']['rows']:
+        row.pop('color', None)
     metadata = m['build_rendered_metadata'](config, signer)
     configured = config['appearance']['height']
     m['fit_stamp_height'](config, metadata)

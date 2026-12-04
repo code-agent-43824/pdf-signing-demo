@@ -94,6 +94,9 @@ const STAMP_POSITION_PRESETS = window.PdfSigningPlacement.presets;
 const TEMPLATE_TOKEN_OPTIONS = [
   { value: '{signer.cert_id}', label: 'ID сертификата' },
   { value: '{signer.name}', label: 'ФИО владельца' },
+  { value: '{signer.organization}', label: 'Организация' },
+  { value: '{signer.name} · {signer.organization}', label: 'ФИО · организация' },
+  { value: '{signing.date} · {signing.time}', label: 'Дата · время подписи' },
   { value: '{signer.issuer}', label: 'Кем выдан' },
   { value: '{signer.valid_to}', label: 'Срок действия' },
   { value: '{signer.subject_dn}', label: 'Subject DN' },
@@ -968,6 +971,10 @@ function renderStampRows(root, rows) {
           <span>Max lines</span>
           <input type="number" min="1" max="20" step="1" data-field="maxLines" value="${Number(row.maxLines || 2)}" />
         </label>
+        <label class="field">
+          <span>Цвет строки</span>
+          <input type="text" data-field="color" placeholder="как текст" value="${escapeHtml(row.color || '')}" />
+        </label>
         <label class="field field-checkbox">
           <input type="checkbox" data-field="breakAnywhere" ${row.breakAnywhere ? 'checked' : ''} />
           <span>Разрывать в любом месте</span>
@@ -990,6 +997,8 @@ function fontPreviewFamily(fontPath, fallback = 'sans-serif') {
   if (value.includes('noto sans semicondensed'))
     return '"Noto Sans SemiCondensed Stamp", "Noto Sans", Arial, sans-serif';
   if (value.includes('golos text')) return '"Golos Text Stamp", "Golos Text", Arial, sans-serif';
+  if (value.includes('inter bold')) return '"Inter Bold Stamp", Arial, sans-serif';
+  if (value.includes('inter regular')) return '"Inter Regular Stamp", Arial, sans-serif';
   if (value.includes('serif')) return 'Georgia, "Times New Roman", serif';
   if (value.includes('mono')) return '"SFMono-Regular", Consolas, monospace';
   if (value.includes('sans')) return 'Inter, Arial, sans-serif';
@@ -1000,6 +1009,9 @@ function replacePreviewTokens(value) {
   return String(value || '')
     .replaceAll('{signer.cert_id}', '78AB-CDEF-9012-3456')
     .replaceAll('{signer.name}', 'Иванов Иван Иванович')
+    .replaceAll('{signer.organization}', 'ООО «Альфа Трейд»')
+    .replaceAll('{signing.date}', '24.05.2026')
+    .replaceAll('{signing.time}', '14:32')
     .replaceAll('{signer.issuer}', 'ООО УЦ «Демо Сертификат»')
     .replaceAll('{signer.valid_to}', '31.12.2027')
     .replaceAll('{signer.value}', 'Демо-значение');
@@ -1059,10 +1071,14 @@ function updateStampPreview(root, config) {
     .map((row) => {
       const label = escapeHtml(replacePreviewTokens(row.label));
       const value = escapeHtml(replacePreviewTokens(row.value));
+      const valueColor = row.color ? ` color:${normalizeColor(row.color, '#1A2842')};` : '';
+      const labelHtml = label
+        ? `<div class="preview-stamp-label" style="font-size:${labelSize}px; font-family:${fontPreviewFamily(fonts.label?.path, 'Georgia, serif')};">${label}</div>`
+        : '';
       return `
-      <div class="preview-stamp-row" style="margin-top:${rowLabelGap}px; margin-bottom:${rowExtraGap}px;">
-        <div class="preview-stamp-label" style="font-size:${labelSize}px; font-family:${fontPreviewFamily(fonts.label?.path, 'Georgia, serif')};">${label}</div>
-        <div class="preview-stamp-value" style="font-size:${valueSize}px; font-family:${fontPreviewFamily(fonts.value?.path, 'Inter, Arial, sans-serif')};">${value}</div>
+      <div class="preview-stamp-row" style="margin-top:${label ? rowLabelGap : 0}px; margin-bottom:${rowExtraGap}px;">
+        ${labelHtml}
+        <div class="preview-stamp-value" style="font-size:${valueSize}px; font-family:${fontPreviewFamily(fonts.value?.path, 'Inter, Arial, sans-serif')};${valueColor}">${value}</div>
       </div>
     `;
     })
@@ -1211,12 +1227,16 @@ function populateVisualForm(root, config) {
 }
 
 function collectStampRows(root) {
-  return Array.from(root.querySelectorAll('.row-card')).map((card) => ({
-    label: card.querySelector('[data-field="label"]').value.trim(),
-    value: card.querySelector('[data-field="value"]').value.trim(),
-    maxLines: Number(card.querySelector('[data-field="maxLines"]').value || 2),
-    breakAnywhere: card.querySelector('[data-field="breakAnywhere"]').checked,
-  }));
+  return Array.from(root.querySelectorAll('.row-card')).map((card) => {
+    const color = card.querySelector('[data-field="color"]').value.trim();
+    return {
+      label: card.querySelector('[data-field="label"]').value.trim(),
+      value: card.querySelector('[data-field="value"]').value.trim(),
+      maxLines: Number(card.querySelector('[data-field="maxLines"]').value || 2),
+      breakAnywhere: card.querySelector('[data-field="breakAnywhere"]').checked,
+      ...(color ? { color } : {}),
+    };
+  });
 }
 
 function collectSignatureOverrides(root, baseRule) {
