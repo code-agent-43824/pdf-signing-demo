@@ -26,6 +26,22 @@ test('default stamp has no invented signing reason and renders certificate expir
   assert.equal(result.raw, '2027-09-28T16:36:05+03:00');
 });
 
+test('the stamp prints the browser time as is and the server time only as UTC', () => {
+  const script = `import json, runpy\nfrom datetime import datetime, timezone\nm = runpy.run_path('scripts/prepare-pyhanko.py')\nctx = m['build_signing_context']\nprint(json.dumps({'local': ctx('2026-12-04T23:59:10-05:00'), 'short': ctx('2026-01-02T03:04+14:00'), 'server': ctx(None, datetime(2026, 12, 5, 4, 59, tzinfo=timezone.utc)), 'metadata': m['build_rendered_metadata'](m['DEFAULT_CONFIG'], {'localTime': '2026-12-04T09:05:00+03:00'})['context']['signing']}))`;
+  const result = JSON.parse(
+    execFileSync('python3', ['-c', script], {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+    }),
+  );
+  assert.deepEqual(result, {
+    local: { date: '04.12.2026', time: '23:59' },
+    short: { date: '02.01.2026', time: '03:04' },
+    server: { date: '05.12.2026', time: '04:59 UTC' },
+    metadata: { date: '04.12.2026', time: '09:05' },
+  });
+});
+
 test('stamp grows so that a wrapped certificate ID does not push the last row off the stamp', () => {
   // A certificate ID is the 64-character SHA-256 and always wraps to two
   // lines. The lowest text pixel must stay clear of the border, the height

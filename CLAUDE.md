@@ -92,7 +92,10 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
    `POST /api/sign/preview`: the same `createPreparedPdf` as `prepare`,
    answered as the PDF itself, with no session.
 1. The browser picks a certificate; the user confirms the document name, its
-   SHA-256 and the certificate fingerprint → `POST /api/sign/prepare`.
+   SHA-256 and the certificate fingerprint → `POST /api/sign/prepare` with the
+   `documentId` (or a `pdfBase64` for API callers) and the browser's
+   `localTime` (`{signing.date}`/`{signing.time}` in the stamp templates,
+   `build_signing_context` in `scripts/prepare-pyhanko.py`).
 2. `prepare` (`src/routes/signing.js`): Ajv validation, then inside
    `OperationQueue.run`: `inspectCertificate` (stamp data come from the
    certificate, never from the client) → `validatePdfBuffer` (pdf-lib) →

@@ -380,6 +380,18 @@ const signerSchema = {
   },
 };
 
+const DOCUMENT_ID_SCHEMA = {
+  type: 'string',
+  maxLength: 64,
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+};
+
+// The browser's wall-clock time with its UTC offset, printed on the stamp
+// as is (CLAUDE.md, "The stamp shows the browser's local time").
+const LOCAL_TIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?([+-])(\d{2}):(\d{2})$/;
+const LOCAL_TIME_SCHEMA = { type: 'string', maxLength: 32, pattern: LOCAL_TIME_PATTERN.source };
+
 const prepareSchema = {
   $id: 'https://pdf-signing-demo.local/schemas/prepare.json',
   type: 'object',
@@ -387,6 +399,8 @@ const prepareSchema = {
   required: ['signer'],
   properties: {
     pdfBase64: boundedString(MAX_BASE64_PDF_LENGTH, 4),
+    documentId: DOCUMENT_ID_SCHEMA,
+    localTime: LOCAL_TIME_SCHEMA,
     sourceName: boundedString(255),
     stampConfig: { $ref: stampConfigSchema.$id },
     requestedStampPosition: {
@@ -408,12 +422,6 @@ const documentSchema = {
   },
 };
 
-const DOCUMENT_ID_SCHEMA = {
-  type: 'string',
-  maxLength: 64,
-  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-};
-
 const previewSchema = {
   $id: 'https://pdf-signing-demo.local/schemas/preview.json',
   type: 'object',
@@ -421,6 +429,7 @@ const previewSchema = {
   required: ['documentId', 'signer'],
   properties: {
     documentId: DOCUMENT_ID_SCHEMA,
+    localTime: LOCAL_TIME_SCHEMA,
     stampConfig: { $ref: stampConfigSchema.$id },
     requestedStampPosition: {
       type: 'string',
@@ -552,6 +561,13 @@ function validateStampConfig(config) {
 
 function validatePrepareBody(body) {
   assertSchema(validatePrepareSchema, body, 'prepare');
+  if (body.pdfBase64 && body.documentId) {
+    throw new HttpError(400, 'INVALID_REQUEST', 'Некорректный запрос.', {
+      label: 'prepare',
+      conflict: ['pdfBase64', 'documentId'],
+    });
+  }
+  assertLocalTime(body.localTime);
   if (body.stampConfig) {
     validateStampConfig(body.stampConfig);
   }
@@ -565,8 +581,31 @@ function validateDocumentBody(body) {
   assertSchema(validateDocumentSchema, body, 'document');
 }
 
+function assertLocalTime(value) {
+  if (value === undefined) return;
+  const [, year, month, day, hour, minute, second = '0', , offsetHour, offsetMinute] =
+    LOCAL_TIME_PATTERN.exec(value);
+  const daysInMonth = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  const valid =
+    Number(month) >= 1
+    && Number(month) <= 12
+    && Number(day) >= 1
+    && Number(day) <= daysInMonth
+    && Number(hour) <= 23
+    && Number(minute) <= 59
+    && Number(second) <= 59
+    && Number(offsetHour) * 60 + Number(offsetMinute) <= 14 * 60
+    && Number(offsetMinute) <= 59;
+  if (!valid) {
+    throw new HttpError(400, 'INVALID_REQUEST', 'Некорректный запрос.', {
+      label: 'localTime',
+    });
+  }
+}
+
 function validatePreviewBody(body) {
   assertSchema(validatePreviewSchema, body, 'preview');
+  assertLocalTime(body.localTime);
   if (body.stampConfig) {
     validateStampConfig(body.stampConfig);
   }

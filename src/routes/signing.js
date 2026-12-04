@@ -273,6 +273,7 @@ function createSigningRouter({
               req.body.requestedStampPosition,
             ),
             requestedStampPosition: req.body.requestedStampPosition || null,
+            localTime: req.body.localTime || null,
             signal,
           });
           return prepared.preparedPdf;
@@ -293,39 +294,46 @@ function createSigningRouter({
     try {
       validatePrepareBody(req.body);
       const certificateDer = decodeCertificateBase64(req.body.signer.certificateBase64);
-      const sourceBuffer = req.body.pdfBase64
-        ? decodePdfBase64(req.body.pdfBase64)
-        : await fsp.readFile(formPdfPath);
+      const uploadedBuffer = req.body.documentId
+        ? null
+        : req.body.pdfBase64
+          ? decodePdfBase64(req.body.pdfBase64)
+          : await fsp.readFile(formPdfPath);
       const result = await operationQueue.run(
         async (signal) => {
           let signer;
-          try {
-            signer = await inspectCertificate(certificateDer, { signal });
-          } catch (error) {
-            if (error instanceof CmsVerificationError) {
-              throw createCertificateError(error);
-            }
-            throw error;
+          let source;
+          if (req.body.documentId) {
+            // The PDF the browser uploaded on selection, already checked.
+            source = storedDocument(req.body.documentId);
+            signer = await signerForDocument(source, certificateDer, signal);
+          } else {
+            signer = await inspectSigner(certificateDer, signal);
+            const pdfInfo = await validatePdfBuffer(uploadedBuffer);
+            metrics.observePdf(uploadedBuffer.length, pdfInfo.pages);
+            source = { pdf: uploadedBuffer, pages: pdfInfo.pages, downloadName: null };
           }
-          const pdfInfo = await validatePdfBuffer(sourceBuffer);
-          metrics.observePdf(sourceBuffer.length, pdfInfo.pages);
-          validateStampConfigForDocument(req.body.stampConfig, pdfInfo.pages);
-          const stampConfig = req.body.stampConfig
-            ? stampConfiguration.toServer(req.body.stampConfig, stampConfiguration.createCatalog())
-            : null;
           const requestedStampPosition = req.body.requestedStampPosition || null;
           const prepared = await createPreparedPdf({
-            sourceBuffer,
+            sourceBuffer: source.pdf,
             signer,
-            stampConfig,
+            stampConfig: serverStampConfig(
+              req.body.stampConfig,
+              source.pages,
+              requestedStampPosition,
+            ),
             requestedStampPosition,
+            localTime: req.body.localTime || null,
             signal,
           });
           const sessionId = sessions.create(
             {
               ...prepared,
               expectedCertificateSha256: signer.certificateSha256,
-              downloadName: createDownloadName(req.body.sourceName),
+              downloadName:
+                req.body.sourceName || !source.downloadName
+                  ? createDownloadName(req.body.sourceName)
+                  : source.downloadName,
             },
             ownerKeyForRequest(req),
           );

@@ -28,6 +28,7 @@ async function createPreparedPdfWithPyhanko({
   signer,
   stampConfig,
   requestedStampPosition,
+  localTime,
   signal,
 }) {
   const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'pdf-signing-pyhanko-'));
@@ -50,7 +51,12 @@ async function createPreparedPdfWithPyhanko({
     }
     await runIsolatedProcess(
       'python3',
-      [PREPARE_PYHANKO_SCRIPT_PATH, inputPath, JSON.stringify(signer || {}), outputPath],
+      [
+        PREPARE_PYHANKO_SCRIPT_PATH,
+        inputPath,
+        JSON.stringify({ ...signer, ...(localTime ? { localTime } : {}) }),
+        outputPath,
+      ],
       {
         cwd: tempDir,
         signal,
@@ -86,6 +92,7 @@ async function createPreparedPdf({
   signer = {},
   stampConfig = null,
   requestedStampPosition = null,
+  localTime = null,
   signal = null,
 }) {
   const source = sourceBuffer || (await fsp.readFile(sourcePath));
@@ -94,6 +101,7 @@ async function createPreparedPdf({
     signer,
     stampConfig,
     requestedStampPosition,
+    localTime,
     signal,
   });
 }

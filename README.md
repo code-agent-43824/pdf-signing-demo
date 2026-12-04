@@ -304,8 +304,11 @@ POST-запросы требуют `Content-Type: application/json`. Основ�
   сертификата, конфигурация штампа и позиция; ответ — `application/pdf`:
   документ со штампом и пустым полем подписи, подготовленный так же, как в
   `prepare` (сессия не создаётся);
-- `POST /pdf-signing/api/sign/prepare` — PDF, DER сертификата, конфигурация
-  штампа и размещение; ответ содержит session ID, точные
+- `POST /pdf-signing/api/sign/prepare` — PDF (`pdfBase64`) или ID
+  загруженного документа (`documentId`), DER сертификата, конфигурация
+  штампа, размещение и местное время браузера `localTime`
+  (`2026-12-04T14:32:10+03:00`; на штампе — как есть, без него — время
+  сервера с пометкой UTC; так же в `preview`); ответ содержит session ID, точные
   `contentToSignBase64`, `/ByteRange` и размер placeholder;
 - `POST /pdf-signing/api/sign/complete` — session ID и detached CMS; ответ
   содержит `verification`, отдельные capability для preview и download и срок

@@ -889,6 +889,47 @@ test('complete accepts a GOST CMS with the signwithdigest OID that Rutoken plugi
   assert.equal(completed.verification.qualified.status, 'not_checked');
 });
 
+test('prepare signs the uploaded document by its ID, keeping its name', async () => {
+  const source = fs.readFileSync(path.join(PROJECT_ROOT, 'test', 'fixtures', 'pdf', 'simple.pdf'));
+  const uploaded = await (
+    await postJson('api/sign/document', {
+      pdfBase64: source.toString('base64'),
+      sourceName: 'акт сверки.pdf',
+    })
+  ).json();
+
+  const prepareResponse = await postJson('api/sign/prepare', {
+    documentId: uploaded.documentId,
+    localTime: '2026-12-04T23:59:10-05:00',
+    requestedStampPosition: 'left',
+    signer: validSigner(),
+  });
+  assert.equal(prepareResponse.status, 200);
+  const prepared = await prepareResponse.json();
+  const content = Buffer.from(prepared.contentToSignBase64, 'base64');
+  assert.equal(content.subarray(0, source.length).equals(source), true);
+
+  const completeResponse = await postJson('api/sign/complete', {
+    sessionId: prepared.sessionId,
+    cmsSignatureBase64: createTestCms(content, 'by-document-id').toString('base64'),
+  });
+  assert.equal(completeResponse.status, 200);
+  assert.equal((await completeResponse.json()).downloadName, 'акт сверки-signed.pdf');
+
+  for (const body of [
+    { pdfBase64: source.toString('base64'), documentId: uploaded.documentId },
+    { documentId: uploaded.documentId, localTime: '2026-02-30T10:00+03:00' },
+    { documentId: uploaded.documentId, localTime: '04.12.2026 10:00' },
+  ]) {
+    await assertSafeError(
+      await postJson('api/sign/prepare', { ...body, signer: validSigner() }),
+      400,
+      'INVALID_REQUEST',
+      'prepare',
+    );
+  }
+});
+
 test('legacy public generated files are not served by either static route', async () => {
   const response = await fetch(new URL(`generated/${path.basename(publicLeakProbePath)}`, baseUrl));
   assert.equal(response.status, 404);

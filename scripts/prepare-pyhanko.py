@@ -225,8 +225,25 @@ def build_signer_context(signer):
     }
 
 
+def build_signing_context(local_time, now=None):
+    """Return the date and time the stamp prints.
+
+    The browser sends its wall-clock time with the UTC offset, and the stamp
+    shows it as the user sees it (CLAUDE.md, "The stamp shows the browser's
+    local time"). Without it the stamp shows the server's UTC time, marked.
+    """
+    if local_time:
+        moment = datetime.fromisoformat(str(local_time))
+        return {'date': moment.strftime('%d.%m.%Y'), 'time': moment.strftime('%H:%M')}
+    moment = now or datetime.now(timezone.utc)
+    return {'date': moment.strftime('%d.%m.%Y'), 'time': moment.strftime('%H:%M UTC')}
+
+
 def build_rendered_metadata(config, signer):
-    context = {'signer': build_signer_context(signer)}
+    context = {
+        'signer': build_signer_context(signer),
+        'signing': build_signing_context(signer.get('localTime')),
+    }
     signature_cfg = config['signatureObject']
     content_cfg = config['content']
 
