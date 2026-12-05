@@ -248,7 +248,9 @@ shape.
 - **The new design is rebuilt on the current stack.** Owner decision
   (2026-12-04): the Figma Make prototype (React, Tailwind) is a visual and
   UX reference only; no React, bundler or build step. The old UI is not
-  kept; a rollback goes through git (tag `beforenewdesign`). Plan:
+  kept; a rollback goes through git to commit `31be260`, the last release
+  before it (no tag: the proxy refused the tag push, and the owner decided
+  on 2026-12-05 to go without one). Plan:
   `docs/PLAN.md`, "Новый дизайн".
 - **The PDF goes to the server as soon as it is chosen.** Owner decision
   (2026-12-04), reversing the 2026-09-29 one (`docs/PLAN.md`, P2-8): the
