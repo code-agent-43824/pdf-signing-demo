@@ -216,11 +216,12 @@ img {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   padding: 20px 20px 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-color: #dbe2ea transparent;
+  scroll-behavior: smooth;
+  scrollbar-color: #aab8c8 transparent;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
@@ -403,8 +404,8 @@ img {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 10px;
-  min-height: 56px;
-  padding: 12px;
+  min-height: 48px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -759,6 +760,29 @@ input:focus-visible + .position-cell {
   padding: 0 0 20px;
   background: var(--surface);
   box-shadow: 0 -12px 20px var(--surface);
+  transition: box-shadow 0.2s;
+}
+/* More of the column lies under the bar: an edge with a shadow instead of
+   the fade, which reads as the end of the steps. Drawn outside the bar's
+   box, so the column's height does not change with it. */
+.sign-bar::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: -20px;
+  right: -20px;
+  height: 1px;
+  background: var(--line-strong);
+  box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.16);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.settings.has-more-below .sign-bar {
+  box-shadow: 0 -12px 0 var(--surface);
+}
+.settings.has-more-below .sign-bar::before {
+  opacity: 1;
 }
 .sign-button {
   width: 100%;
@@ -1842,6 +1866,9 @@ body.has-spike .layout {
   .sign-bar {
     position: static;
     box-shadow: none;
+  }
+  .sign-bar::before {
+    display: none;
   }
   .viewer {
     min-height: 560px;

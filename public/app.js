@@ -661,14 +661,42 @@ function renderStampControls() {
   renderStampOccupancy();
 }
 
+// On a desktop the steps column scrolls under a sticky sign bar. A step
+// that opens is brought above the bar (only as far as needed), and the bar
+// casts a shadow while more of the column lies below it, so a step hidden
+// there is never mistaken for the end of the page. On a phone the column
+// does not scroll, and neither applies.
+function revealStep(step) {
+  const column = step.closest('.settings');
+  const bar = column?.querySelector('.sign-bar');
+  if (!column || !bar || column.scrollHeight <= column.clientHeight) return;
+  // The gap between steps: a last step brought up this far ends the column.
+  const gap = Number.parseFloat(window.getComputedStyle(column).rowGap) || 0;
+  const stepBox = step.getBoundingClientRect();
+  const hiddenBelow = stepBox.bottom - bar.getBoundingClientRect().top + gap;
+  const roomAbove = stepBox.top - column.getBoundingClientRect().top - gap;
+  const delta = Math.min(hiddenBelow, roomAbove);
+  if (delta > 0) column.scrollBy({ top: delta });
+}
+
+function syncColumnOverflow() {
+  const column = document.querySelector('.settings');
+  if (!column) return;
+  const moreBelow = column.scrollTop + column.clientHeight < column.scrollHeight - 1;
+  column.classList.toggle('has-more-below', moreBelow);
+}
+
 function setStepState(id, { active, locked = false }) {
   const step = byId(id);
+  const opening = active && step.classList.contains('is-muted');
   step.classList.toggle('is-active', active);
   step.classList.toggle('is-muted', !active);
   step.classList.toggle('is-locked', active && locked);
   step.querySelectorAll('input, button, select').forEach((control) => {
     if (control.id !== 'replaceFileButton') control.disabled = active && locked;
   });
+  // After this render pass, when the step's content is laid out.
+  if (opening) window.requestAnimationFrame(() => revealStep(step));
 }
 
 function renderDocumentStep() {
@@ -2096,6 +2124,17 @@ document.addEventListener('drop', (event) => {
 });
 
 byId('replaceFileButton').addEventListener('click', openFilePicker);
+
+{
+  const column = document.querySelector('.settings');
+  column.addEventListener('scroll', syncColumnOverflow, { passive: true });
+  window.addEventListener('resize', syncColumnOverflow);
+  if (typeof window.ResizeObserver === 'function') {
+    const observer = new window.ResizeObserver(syncColumnOverflow);
+    for (const step of column.querySelectorAll('.step')) observer.observe(step);
+  }
+  syncColumnOverflow();
+}
 
 // Bound once, at load: a second listener would toggle the panel back
 // closed on the same click.

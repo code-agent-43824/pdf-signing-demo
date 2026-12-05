@@ -228,3 +228,28 @@ test('plugin details toggle is bound once, not on every plugin switch', () => {
     assert.doesNotMatch(body, /addEventListener/, name);
   }
 });
+
+test('steps column shows an opened step and marks what lies under the sign bar', () => {
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  const styles = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'styles.css'), 'utf8');
+  // The stamp step opened under the sticky sign bar unnoticed (review of
+  // 42f8d2b): a step that opens is scrolled above the bar, and the bar
+  // shows an edge while more of the column lies below it.
+  const setStepState = app.match(/function setStepState\([^)]*\) \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(setStepState);
+  assert.match(setStepState, /const opening = active && step\.classList\.contains\('is-muted'\)/);
+  assert.match(setStepState, /if \(opening\)[^\n]*revealStep\(step\)/);
+  const revealStep = app.match(/function revealStep\(step\) \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(revealStep);
+  assert.match(revealStep, /column\.scrollHeight <= column\.clientHeight\) return/);
+  assert.match(revealStep, /\.sign-bar/);
+  assert.match(app, /column\.addEventListener\('scroll', syncColumnOverflow/);
+  assert.match(app, /ResizeObserver\(syncColumnOverflow\)/);
+  assert.match(app, /classList\.toggle\('has-more-below', moreBelow\)/);
+  assert.match(styles, /\.settings\.has-more-below \.sign-bar::before \{\s*opacity: 1;/);
+  // The edge is drawn outside the bar's box: changing the bar's height would
+  // change the column's and flip the state while scrolling.
+  const edge = styles.match(/\.sign-bar::before \{([^}]*)\}/)?.[1] || '';
+  assert.match(edge, /position: absolute;/);
+  assert.match(edge, /pointer-events: none;/);
+});
