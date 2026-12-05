@@ -8,6 +8,25 @@
       .replace(/\s+/g, '');
   }
 
+  // The plugin parses no fingerprint, and `certId` is the token's object ID,
+  // not one. SHA-1 of the DER is what CryptoPro reports as `Thumbprint`, so
+  // the confirmation shows the same kind of value for both plugins. Without
+  // WebCrypto (an insecure context) there is no fingerprint rather than a
+  // wrong one.
+  async function computeThumbprint(certificateBase64) {
+    const subtle = root.crypto?.subtle;
+    if (!subtle || typeof root.atob !== 'function') return null;
+    try {
+      const bytes = Uint8Array.from(root.atob(certificateBase64), (char) => char.charCodeAt(0));
+      const digest = new Uint8Array(await subtle.digest('SHA-1', bytes));
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+    } catch (_error) {
+      return null;
+    }
+  }
+
   function normalizeDn(value) {
     if (!value) return '';
     if (typeof value === 'string') return value;
@@ -245,6 +264,7 @@
           const issuerNameRaw = normalizeDn(parsed?.issuer);
           const commonName = getCommonName(parsed?.subject) || subjectNameRaw;
           const issuerCommonName = getCommonName(parsed?.issuer) || issuerNameRaw;
+          const certificateBase64 = normalizeBase64(pem);
           result.push({
             label: commonName,
             commonName,
@@ -253,7 +273,7 @@
             subjectNameRaw,
             issuerNameRaw,
             issuerLabel: issuerCommonName,
-            thumbprint: parsed?.thumbprint || parsed?.fingerprint || certId,
+            thumbprint: await computeThumbprint(certificateBase64),
             serialNumber: parsed?.serialNumber || certId,
             validFromDate: validFromDate.toISOString(),
             validToDate: validToDate.toISOString(),
@@ -261,7 +281,7 @@
             keyUsageAllowed: true,
             algorithm:
               parsed?.publicKeyAlgorithm || parsed?.signatureAlgorithm || 'Rutoken certificate',
-            certificateBase64: normalizeBase64(pem),
+            certificateBase64,
             category: categoryName,
             certId,
             deviceId,

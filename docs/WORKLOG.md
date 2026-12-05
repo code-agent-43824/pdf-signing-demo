@@ -48,6 +48,14 @@ Playwright на Linux): четыре проблемы. Тег отката не 
   пуст, нет «Decision: ASK the user» и проверки утечки; подпись с Enter в
   поле PIN проходит. Тесты: разметка шаблона, отправка формы. Firefox не
   проверен.
+- Отпечаток: адаптер Рутокена считает SHA-1 от DER сертификата через
+  WebCrypto (`computeThumbprint`, `public/modules/rutoken-adapter.js`);
+  без WebCrypto отпечатка нет («—»), `certId` больше не подставляется.
+  Окно подтверждения приводит любой отпечаток к заглавным hex без
+  разделителей (`formatFingerprint`, `public/modules/dialogs.js`).
+  Тесты: SHA-1 от DER, отказ без WebCrypto, формат в окне. Chromium с
+  фейковым Рутокеном: в окне `1A60D99E…3C1B46` — совпадает с
+  `openssl x509 -fingerprint -sha1`. С настоящим плагином не проверено.
 
 ## 2026-12-04 — новый дизайн: интерфейс (этап 2)
 

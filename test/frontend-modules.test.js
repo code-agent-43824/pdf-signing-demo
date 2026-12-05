@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -297,8 +298,19 @@ test('Rutoken PIN dialog preserves letters and requires deliberate retry for a s
     documentDigest: 'digest',
     certificate: { label: 'Test' },
   });
+  assert.equal(elements.get('#confirmationCertificateFingerprint').textContent, '—');
   elements.get('#cancelSigning').listeners.click();
   await assert.rejects(cancelledSigning, (error) => error.code === 'USER_CANCELLED');
+
+  // Both plugins show one fingerprint format: uppercase hex, no separators.
+  const separatedSigning = dialogs.openSigningConfirmation({
+    documentName: 'test.pdf',
+    documentDigest: 'digest',
+    certificate: { label: 'Test', thumbprint: '2a:cc:d9 41' },
+  });
+  assert.equal(elements.get('#confirmationCertificateFingerprint').textContent, '2ACCD941');
+  elements.get('#cancelSigning').listeners.click();
+  await assert.rejects(separatedSigning, (error) => error.code === 'USER_CANCELLED');
 });
 
 test('CryptoPro adapter builds detached CAdES-BES from the prepared digest', async () => {
@@ -951,6 +963,52 @@ test('Rutoken offers USER, then uncategorized certificates and counts the hidden
     ['usable', 'both'],
   );
   assert.deepEqual(categories, [plugin.CERT_CATEGORY_USER]);
+});
+
+test('Rutoken fingerprint is the SHA-1 of the certificate DER, never the token object ID', async () => {
+  const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
+  const day = 24 * 60 * 60;
+  const now = Math.floor(Date.now() / 1000);
+  const base64 = certificateWithPublicKeyOid('2a864886f70d010101');
+  const pem = `-----BEGIN CERTIFICATE-----\n${base64}\n-----END CERTIFICATE-----`;
+  const plugin = {
+    CERT_CATEGORY_USER: 1,
+    async enumerateDevices() {
+      return [0];
+    },
+    async getDeviceInfo() {
+      return 'token';
+    },
+    async enumerateCertificates() {
+      return ['2a:cc:d9:41'];
+    },
+    async getCertificate() {
+      return pem;
+    },
+    async parseCertificateFromString() {
+      return {
+        subject: { commonName: 'signer' },
+        notBefore: now - day,
+        notAfter: now + day,
+      };
+    },
+  };
+  const expected = crypto
+    .createHash('sha1')
+    .update(Buffer.from(base64, 'base64'))
+    .digest('hex')
+    .toUpperCase();
+
+  window.atob = (value) => Buffer.from(value, 'base64').toString('binary');
+  window.crypto = crypto.webcrypto;
+  const [certificate] = await window.PdfSigningRutoken.enumerateCertificates(plugin);
+  assert.equal(certificate.certId, '2a:cc:d9:41');
+  assert.equal(certificate.thumbprint, expected);
+
+  // No WebCrypto (an insecure context): no fingerprint rather than the certId.
+  window.crypto = undefined;
+  const [withoutCrypto] = await window.PdfSigningRutoken.enumerateCertificates(plugin);
+  assert.equal(withoutCrypto.thumbprint, null);
 });
 
 test('Rutoken environment owns discovery, refresh events and debounced token monitoring', async () => {

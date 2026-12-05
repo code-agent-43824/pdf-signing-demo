@@ -86,6 +86,14 @@
       });
     }
 
+    // One format for every plugin: uppercase hex without separators.
+    function formatFingerprint(value) {
+      const hex = String(value || '')
+        .replace(/[\s:]/g, '')
+        .toUpperCase();
+      return hex || '—';
+    }
+
     function openSigningConfirmation({ documentName, documentDigest, certificate }) {
       return new Promise((resolve, reject) => {
         close();
@@ -98,7 +106,7 @@
         fragment.querySelector('#confirmationCertificateName').textContent =
           certificate.commonName || certificate.label || '—';
         fragment.querySelector('#confirmationCertificateFingerprint').textContent =
-          certificate.thumbprint || '—';
+          formatFingerprint(certificate.thumbprint);
         const confirm = fragment.querySelector('#confirmSigning');
         const cancel = fragment.querySelector('#cancelSigning');
         activeDialog = backdrop;
