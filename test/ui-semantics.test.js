@@ -205,3 +205,17 @@ test('provider adapters own plugin discovery, diagnostics and device lifecycle',
   assert.doesNotMatch(app, /tokenMonitor\(/);
   assert.doesNotMatch(app, /window\.(?:cadesplugin|rutoken)/);
 });
+
+test('plugin details toggle is bound once, not on every plugin switch', () => {
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  // Two click listeners on «Подробнее» open and close the panel on the same
+  // click: the binding runs once, at the top level of app.js.
+  const bindings = app.match(/querySelectorAll\('\[data-plugin-more\]'\)/g) || [];
+  assert.equal(bindings.length, 1);
+  assert.match(app, /^document\.querySelectorAll\('\[data-plugin-more\]'\)\.forEach/m);
+  for (const name of ['syncCryptoStackControls', 'switchCryptoStack', 'renderPluginStep']) {
+    const body = app.match(new RegExp(`function ${name}\\([^)]*\\) \\{([\\s\\S]*?)\\n\\}`))?.[1];
+    assert.ok(body, name);
+    assert.doesNotMatch(body, /addEventListener/, name);
+  }
+});

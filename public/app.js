@@ -371,14 +371,6 @@ function getSavedCryptoStack() {
 }
 
 function syncCryptoStackControls() {
-  document.querySelectorAll('[data-plugin-more]').forEach((toggle) => {
-    toggle.addEventListener('click', () => {
-      const mode = toggle.dataset.pluginMore;
-      pluginDetailsToggled.add(mode);
-      setPluginDetailsOpen(mode, toggle.getAttribute('aria-expanded') !== 'true');
-    });
-  });
-
   document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
     input.checked = input.value === state.activeCryptoStack;
   });
@@ -2104,6 +2096,16 @@ document.addEventListener('drop', (event) => {
 });
 
 byId('replaceFileButton').addEventListener('click', openFilePicker);
+
+// Bound once, at load: a second listener would toggle the panel back
+// closed on the same click.
+document.querySelectorAll('[data-plugin-more]').forEach((toggle) => {
+  toggle.addEventListener('click', () => {
+    const mode = toggle.dataset.pluginMore;
+    pluginDetailsToggled.add(mode);
+    setPluginDetailsOpen(mode, toggle.getAttribute('aria-expanded') !== 'true');
+  });
+});
 
 document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
   input.addEventListener('change', async (event) => {
