@@ -124,6 +124,15 @@ test('certificate usability and Rutoken PIN lifecycle are fail-closed', () => {
   );
   assert.doesNotMatch(enumeration, /CERT_CATEGORY_(?!USER\b|UNSPEC\b)/);
   assert.match(html, /id="rutokenPinInput"[^>]*data-sensitive-input/);
+  // Chrome must not take the PIN for a site password: its own form keeps
+  // the page's fields out of the login pair, and `one-time-code` keeps it
+  // out of the password manager (docs/JOURNAL.md, 2026-12-05).
+  const pinTemplate =
+    html.match(/<template id="rutokenPinDialogTemplate">([\s\S]*?)<\/template>/)?.[1] || '';
+  assert.match(pinTemplate, /<form id="rutokenPinForm"[^>]*autocomplete="off"/);
+  assert.match(pinTemplate, /id="rutokenPinInput"[^>]*autocomplete="one-time-code"/);
+  assert.doesNotMatch(pinTemplate, /new-password|current-password/);
+  assert.equal((pinTemplate.match(/<input\b/g) || []).length, 1);
   assert.match(
     dialogs,
     /querySelectorAll\?\.\('\[data-sensitive-input\]'\)[\s\S]*input\.value = ''/,

@@ -188,6 +188,7 @@ test('Rutoken PIN dialog preserves letters and requires deliberate retry for a s
   });
   for (const id of [
     '.dialog-backdrop',
+    '#rutokenPinForm',
     '#rutokenPinPrompt',
     '#rutokenPinInput',
     '#rutokenPinError',
@@ -246,6 +247,25 @@ test('Rutoken PIN dialog preserves letters and requires deliberate retry for a s
   await Promise.resolve();
   assert.equal(enteredPin, 'Enter2026pin');
   assert.equal(enterDefaultPrevented, true);
+  assert.equal(input.value, '');
+
+  // A keyboard's «Go» can submit the form without an Enter keydown: the
+  // form never navigates and the PIN is taken once.
+  let submittedPin = null;
+  dialogs.openPin().then((pin) => {
+    submittedPin = pin;
+  });
+  input.value = 'Submit2026pin';
+  input.listeners.input();
+  let submitDefaultPrevented = false;
+  elements.get('#rutokenPinForm').listeners.submit({
+    preventDefault() {
+      submitDefaultPrevented = true;
+    },
+  });
+  await Promise.resolve();
+  assert.equal(submittedPin, 'Submit2026pin');
+  assert.equal(submitDefaultPrevented, true);
   assert.equal(input.value, '');
 
   const shortPin = dialogs.openPin();

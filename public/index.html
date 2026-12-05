@@ -318,7 +318,7 @@
 
     <template id="rutokenPinDialogTemplate">
       <div class="dialog-backdrop modal-backdrop">
-        <div class="modal pin-modal" role="dialog" aria-modal="true" aria-labelledby="rutokenPinTitle">
+        <form id="rutokenPinForm" class="modal pin-modal" role="dialog" aria-modal="true" aria-labelledby="rutokenPinTitle" autocomplete="off">
           <div class="modal-copy is-left">
             <p id="rutokenPinTitle" class="modal-title">PIN-код Рутокен</p>
             <span id="rutokenPinPrompt">Введите PIN-код токена.</span>
@@ -326,13 +326,13 @@
           <label class="pin-field">
             PIN-код
             <span id="rutokenPinError" class="pin-error hidden" role="alert"></span>
-            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="new-password" aria-label="PIN-код Рутокен" />
+            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="one-time-code" aria-label="PIN-код Рутокен" />
           </label>
           <div class="modal-actions">
             <button id="cancelRutokenPin" class="secondary-button" type="button">Отмена</button>
             <button id="confirmRutokenPin" class="primary-button" type="button">Продолжить</button>
           </div>
-        </div>
+        </form>
       </div>
     </template>
 

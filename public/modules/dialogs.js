@@ -24,6 +24,7 @@
           .getElementById('rutokenPinDialogTemplate')
           .content.cloneNode(true);
         const backdrop = fragment.querySelector('.dialog-backdrop');
+        const form = fragment.querySelector('#rutokenPinForm');
         const prompt = fragment.querySelector('#rutokenPinPrompt');
         const input = fragment.querySelector('#rutokenPinInput');
         const error = fragment.querySelector('#rutokenPinError');
@@ -66,6 +67,14 @@
             event.preventDefault();
             submit();
           }
+        });
+        // The PIN has its own form, so Chrome does not pair it with a field
+        // of the page as a login, and `one-time-code` keeps it out of the
+        // password manager (docs/JOURNAL.md, 2026-12-05). The form never
+        // submits: a keyboard's «Go» without an Enter keydown lands here.
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          submit();
         });
         confirm.addEventListener('click', submit);
         cancel.addEventListener('click', () => rejectAndClose(reject, 'Ввод PIN-кода отменён.'));
