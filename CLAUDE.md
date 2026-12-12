@@ -80,63 +80,58 @@ node src/server.js                         # loopback, PORT/BASE_PATH as in src/
 - Lock and SBOM updates: `docs/SUPPLY_CHAIN.md`. Browser vendor scripts:
   `docs/VENDOR_ASSETS.md`.
 
-## Map of the code
+## What the code does not show
+
+Couplings across files and constraints no single file states. The file layout
+is left out on purpose: read the repository.
 
 ### Two-phase PAdES flow
 
-0. When the user picks a PDF, the browser uploads it → `POST /api/sign/document`:
-   `validatePdfBuffer`, then `describePdfDocument`
-   (`src/signing/document-facts.js`: page sizes, visible signature fields);
-   the PDF is kept in the `documents` store (`createSessionStore` with
-   `evictOldestPerOwner`, `src/server.js`). Each stamp change asks
-   `POST /api/sign/preview`: the same `createPreparedPdf` as `prepare`,
-   answered as the PDF itself, with no session.
-1. The browser picks a certificate; the user confirms the document name, its
-   SHA-256 and the certificate fingerprint, then enters the Rutoken PIN (the
-   PIN comes before `prepare`, so the stamp time is the moment of signing;
-   `signing-orchestrator.js`) → `POST /api/sign/prepare` with the
+One signature crosses the browser, four routes and the Python workers.
+
+0. Choosing a PDF uploads it → `POST /api/sign/document`: `validatePdfBuffer`,
+   then `describePdfDocument` (`src/signing/document-facts.js`: page sizes,
+   visible signature fields); the PDF waits in the `documents` store
+   (`createSessionStore` with `evictOldestPerOwner`, `src/server.js`). Each
+   stamp change asks `POST /api/sign/preview`: the same `createPreparedPdf` as
+   `prepare`, answered as the PDF itself, with no session.
+1. The user picks a certificate, confirms the document name, its SHA-256 and
+   the certificate fingerprint, then enters the Rutoken PIN. The PIN comes
+   before `prepare`, so the stamp time is the moment of signing
+   (`signing-orchestrator.js`) → `POST /api/sign/prepare` with the
    `documentId` (or a `pdfBase64` for API callers) and the browser's
-   `localTime` (`{signing.date}`/`{signing.time}` in the stamp templates,
-   `build_signing_context` in `scripts/prepare-pyhanko.py`).
-2. `prepare` (`src/routes/signing.js`): Ajv validation, then inside
-   `OperationQueue.run`: `inspectCertificate` (stamp data come from the
-   certificate, never from the client) → `validatePdfBuffer` (pdf-lib) →
-   `stampConfiguration.toServer` → `createPreparedPdf`
-   (`scripts/prepare-pyhanko.py`: incremental update, stamp, signature
-   placeholder). The in-memory session keeps the exact `/ByteRange` bytes and
-   the certificate SHA-256.
+   `localTime` (`build_signing_context` in `scripts/prepare-pyhanko.py`).
+2. `prepare` (`src/routes/signing.js`), inside `OperationQueue.run`:
+   `inspectCertificate` (stamp data come from the certificate, never from the
+   client) → `validatePdfBuffer` → `stampConfiguration.toServer` →
+   `createPreparedPdf` (incremental update, stamp, signature placeholder). The
+   in-memory session keeps the exact `/ByteRange` bytes and the certificate
+   SHA-256.
 3. The browser signs `contentToSignBase64` as detached CAdES (CryptoPro
    `SignHash`, Rutoken `plugin.sign`) → `POST /api/sign/complete`.
 4. `complete`: `normalize-cms.py` (canonical DER, GOST parameter fix-up) →
    `verify-cms.py verify` (messageDigest over the ByteRange bytes,
    signed-attributes signature, `signingCertificateV2`, certificate match) →
    `embedCmsSignature` → re-verification of **every** signature in the PDF →
-   `results.save` → session `completed`. Which failures keep the session open
-   for a retry is decided by `retryable` in the same route.
+   `results.save` → session `completed`. `retryable` in the same route decides
+   which failures keep the session open for a retry.
 
-The response carries a `verification` object built by
-`createVerificationResult`; `public/modules/preview-ui.js` rejects any other
-shape.
+The response's `verification` object is built by `createVerificationResult`;
+`public/modules/preview-ui.js` rejects any other shape.
 
-### Backend (`src/`)
+### Backend
 
-- `server.js` reads the service configuration from the environment (values
-  clamped by `positiveInteger`) and wires dependencies; `bootstrap.js` reads
-  the HTTP timeouts, and `runtime/process-runner.js` reads the worker limits
-  and `NODE_ENV`. `application.js` is a
-  listener-free Express factory: security headers and CSP, request IDs, abort
-  signals, JSON-only POST, routes under `BASE_PATH`. `bootstrap.js` listens on
-  loopback only, sets HTTP timeouts and runs periodic cleanup.
-- Routers are factories `createXRouter(deps)` with explicit dependencies. Unit
-  tests pass fakes (`test/route-boundaries.test.js`);
-  `test/server-surface.test.js` starts the real `node src/server.js` on a
-  random port.
-- Python runs only through `runIsolatedProcess` (`src/runtime/process-runner.js`):
-  async spawn in its own process group, minimal environment, `prlimit`
-  (mandatory when `NODE_ENV=production`), bounded stdout/stderr, and the whole
-  group is killed on timeout or abort. Data pass through private temp
-  directories (0700/0600). `verify-cms.py` prints its JSON result to stdout and
-  `{"ok": false, "code": ...}` to stderr on failure.
+- The environment is read in three places: `src/server.js` (service values,
+  clamped by `positiveInteger`), `src/bootstrap.js` (HTTP timeouts) and
+  `src/runtime/process-runner.js` (worker limits, `NODE_ENV`).
+- Routers are factories `createXRouter(deps)` with explicit dependencies:
+  unit tests pass fakes (`test/route-boundaries.test.js`), while
+  `test/server-surface.test.js` starts the real `node src/server.js`.
+- Python runs only through `runIsolatedProcess`: its own process group, a
+  minimal environment, `prlimit` (mandatory when `NODE_ENV=production`),
+  bounded output, the whole group killed on timeout or abort. Data pass through
+  private temp directories (0700/0600). `verify-cms.py` prints its result to
+  stdout and `{"ok": false, "code": ...}` to stderr on failure.
 - Errors: throw `HttpError(status, code, publicMessage, details, reason)`.
   `createOperationError` maps queue, worker and storage errors to public codes;
   `sendSafeError` answers `{ok: false, code, message, requestId}`, plus
@@ -146,51 +141,35 @@ shape.
   responses, logs or metrics; a result path is logged as
   `/api/results/:capability`.
 - Signed PDFs live only in `RESULTS_DIR` outside `public/` (the server refuses
-  to start otherwise) and are served through capability tokens; only token
-  SHA-256 hashes are stored on disk.
-- Stamp config (`config/stamp-config.json`): `src/stamp/configuration.js` maps
-  font paths to opaque IDs (`FONT_ID_PATTERN` in `src/http/validation.js`). The
-  schemas there are strict (`additionalProperties: false`), so a new stamp
-  field needs the schema, `scripts/prepare-pyhanko.py` (`DEFAULT_CONFIG` and
-  rendering) and the stamp editor in `public/app.js` and
-  `public/modules/stamp-config.js`.
+  to start otherwise), served through capability tokens; only token SHA-256
+  hashes are stored on disk.
+- A new stamp field touches four places: the strict schemas in
+  `src/http/validation.js` (`additionalProperties: false`; fonts are opaque
+  IDs, `FONT_ID_PATTERN`, mapped in `src/stamp/configuration.js`),
+  `scripts/prepare-pyhanko.py` (`DEFAULT_CONFIG` and rendering), and the stamp
+  editor in `public/app.js` and `public/modules/stamp-config.js`.
 
-### Frontend (`public/`)
+### Frontend
 
-- No bundler or framework: `index.html` loads `public/modules/*.js` as classic
-  scripts in a fixed order, then `app.js`. Each module is an IIFE that
-  publishes a frozen `window.PdfSigning*` object; `app.js` wires them together
-  and owns the DOM and state.
+- No bundler: `index.html` loads `public/modules/*.js` as classic scripts in a
+  fixed order, then `app.js`. Each module is an IIFE publishing a frozen
+  `window.PdfSigning*` object; `app.js` wires them and owns the DOM and state.
 - `test/frontend-modules.test.js` runs the modules in `node:vm` with a fake
-  `window`, so a module must not touch the DOM at load time and takes its
+  `window`: a module must not touch the DOM at load time and takes its
   dependencies as factory arguments.
-- The CSP forbids inline scripts and `on*=` attributes. The only exception is
-  the two inline scripts injected by the Firefox build of the Rutoken
-  extension, allowed by hash (`RUTOKEN_FIREFOX_EXTENSION_SCRIPT_HASHES` in
-  `src/application.js`; update procedure in `docs/VENDOR_ASSETS.md`). Vendor
-  scripts in `public/vendor/` are pinned by `SHA256SUMS` and by SHA-384 SRI in
-  `CRYPTO_SCRIPTS` (`app.js`).
-- One screen: four steps on the left (document, plugin, certificate, stamp),
-  the viewer on the right. `app.js` uploads the PDF on selection, opens
-  each step when the previous one is ready, lists certificates inline
-  (`renderCertificateOption`, `certificates.js`) and asks the server for a
-  stamped preview after every stamp change (`schedulePreview`, debounced,
-  stale requests aborted). Errors are popups (`showError`); there is no
-  status line. `dialogs.js` holds only the PIN and signing confirmation
-  dialogs; `preview-ui.js` owns the viewer modes, the result popup and
-  «Поделиться» (the signed file through `navigator.share`, prefetched).
-- Stamp controls write into the same stamp config as the advanced editor
-  behind the gear button: the colour, a position preset
-  (`placement.js`; it never resizes the stamp) and the size in millimetres
-  (`mmFromPoints`/`pointsFromMm` over `appearance.width`/`height` in points).
-  `occupiedPresets` marks positions that would cover a signature field the
-  upload reported; `firstFreePreset` preselects one.
-- UI fonts (Inter woff2) are in `public/assets/fonts/ui/`, design icons in
-  `public/assets/icons/`; the CSP allows fonts and images only from `self`.
-- `public/spikes/` holds the CAdES-BES provider spike's runner and page
-  panel. `app.js` loads them only for `?spike=cades-bes`
-  (`startCadesBesSpikeOnRequest`); `test/cades-bes-spike.test.js` covers them
-  together with the spike's analyzer.
+- The CSP forbids inline scripts and `on*=` attributes, except the two inline
+  scripts the Firefox Rutoken extension injects, allowed by hash
+  (`RUTOKEN_FIREFOX_EXTENSION_SCRIPT_HASHES` in `src/application.js`; update
+  procedure in `docs/VENDOR_ASSETS.md`). Vendor scripts in `public/vendor/` are
+  pinned twice: `SHA256SUMS` and SHA-384 SRI in `CRYPTO_SCRIPTS` (`app.js`).
+  Fonts and images come only from `self`.
+- The stamp controls and the advanced editor behind the gear button write the
+  same stamp config: the size in millimetres maps onto `appearance.width` and
+  `height` in points (`mmFromPoints`/`pointsFromMm`), and a position preset
+  (`placement.js`) never resizes the stamp.
+- `public/spikes/` (the CAdES-BES provider spike) loads only for
+  `?spike=cades-bes` (`startCadesBesSpikeOnRequest`);
+  `test/cades-bes-spike.test.js` covers it with the spike's analyzer.
 
 ### Pitfalls
 
