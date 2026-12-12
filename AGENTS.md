@@ -6,9 +6,9 @@ project-specific material goes in that project's `CLAUDE.md` — the [Appendix](
 ## 0. How the rules are organised
 
 - `AGENTS.md` is the single source of rules, read by every agent: Claude Code, Codex, Copilot, Gemini.
-- `CLAUDE.md`, `.github/copilot-instructions.md` and `GEMINI.md` never restate the
-  rules. They hold an import of this file plus what the code does not show — commands,
-  pitfalls, decisions, what is *not* here. Two copies drift, and the stale one gets followed.
+- `CLAUDE.md`, `.github/copilot-instructions.md` and `GEMINI.md` never restate the rules. They hold an import
+  of this file plus what the code does not show — commands, pitfalls, decisions, what is *not* here. Two copies
+  drift, and the stale one gets followed.
 - Project rules extend this file and never override it. A necessary departure goes, with its
   reason, under "Departures" in the project's `CLAUDE.md`; a silent one is a mistake.
 - This file is copied unchanged and never appended to, so a repository's documentation checks
@@ -18,6 +18,8 @@ project-specific material goes in that project's `CLAUDE.md` — the [Appendix](
 ## 1. Git
 
 - One working branch, the trunk (`main`, or `master` in older repositories). No branches, no pull requests.
+  An environment that assigns a session branch (`claude/…`, `codex/…`) does not change this: the owner's
+  standing permission is to commit and push to the trunk — do not ask, and do not push the session branch.
 - Each completed logical step is its own commit, pushed immediately; never mix unrelated changes.
 - The trunk is always green. A commit that breaks the build, the tests or the linter does not go in.
 - A red trunk outranks your own task. Broke it yourself — fix it now. Someone else broke it — get the
@@ -69,9 +71,8 @@ is about knowledge: a hypothesis tested on hardware, the cause of a bug, a settl
 ## 3. Order of work
 
 1. Read `AGENTS.md`, `HANDOFF.md`, `docs/STATUS.md`, `docs/PLAN.md` and the top of `docs/JOURNAL.md`.
-2. Write down the intent before the code — the action in `docs/PLAN.md` as
-   `[ ]`/`[~]`, the reasoning in `docs/WORKLOG.md`. Commit that separately, before
-   touching code: a docs-only commit is always green.
+2. Write down the intent before the code — the action in `docs/PLAN.md` as `[ ]`/`[~]`, the reasoning
+   in `docs/WORKLOG.md`. Commit that separately, before touching code: a docs-only commit is always green.
 3. Do the work.
 4. Verify it, proportionally to the risk of the change (§4).
 5. Record the result in the same change as the code: `WORKLOG` (done / next), `PLAN`
@@ -81,8 +82,7 @@ The goal: the next agent can tell what was planned, what shipped and what is nex
 
 ## 4. Verification and honest reporting
 
-- Never present the unverified as verified. Could not run the tests — no SDK, no device,
-  no access — say so plainly. Silence reads as "checked".
+- Never present the unverified as verified. Could not run the tests — no SDK, no device, no access — say so plainly. Silence reads as "checked".
 - A green CI badge is not proof. For build and deploy changes, read the actual logs and artifacts.
 - Simulation is not a claim about hardware or security. Fakes exercise logic, not devices.
 - Close gaps with data, not reasoning. Do not put a property into an algorithm that is not in the confirmed facts: guessed changes have already produced wrong results.
@@ -93,11 +93,9 @@ The goal: the next agent can tell what was planned, what shipped and what is nex
 
 Most mistakes are undone by the next commit. These are not, so ask the owner first:
 
-- Losing data — migrations that drop or rewrite data, destructive fixtures, clearing any
-  store holding the only copy of something.
+- Losing data — migrations that drop or rewrite data, destructive fixtures, clearing any store holding the only copy of something.
 - Removing published artifacts — branches, tags, releases.
-- Rewriting history — `force-push`, rebasing published commits, `filter-branch`. The
-  trunk's history is append-only.
+- Rewriting history — `force-push`, rebasing published commits, `filter-branch`. The trunk's history is append-only.
 - Changing a public contract — API shape, wire and stored-data formats, identifiers other
   systems depend on.
 - Revoking or replacing keys and credentials (§7).
@@ -113,10 +111,12 @@ Who deploys depends on whether deployment needs manual work on the server: a pro
 deploys itself through CI may be deployed by any agent; one that needs manual work on the server
 is deployed only by the agent that holds the server keys; other agents do not touch production.
 
-- If a push to the trunk means a production deploy, the project's rules say so. There is no
-  staging, which makes the green-trunk rule critical: a red commit is a broken production.
+- If a push to the trunk deploys, the project's rules say so. There is no staging: a red commit is a broken
+  production, and a green push is the ordinary way to ship — it needs no extra permission.
 - Do not create deploy keys, server credentials or release jobs without the owner's decision.
-  A change in the repository is never permission to deploy it.
+  Where deployment is manual, a change in the repository is never permission to deploy it.
+- A commit that changes only documentation or agent instructions carries the project's skip-deploy
+  marker if its rules name one; otherwise it is pushed like any other.
 - No destructive operations on shared resources. Where a webroot, database or host is shared
   with other projects, use only the deployment script provided — no `rsync --delete` over a whole
   directory. Unfamiliar directories are someone else's.
@@ -195,5 +195,5 @@ Copied unchanged, and an update replaces it wholesale — so this goes in `CLAUD
 - Settled decisions, with reasons (§8).
 - Departures from this file, with reasons (§0).
 - Version discipline — where the version lives and what changes with it.
-- Deployment — CI or manual, who may do it, what to verify after (§6).
+- Deployment — CI or manual, whether a push to the trunk deploys, its skip-deploy marker, who may do it, what to verify after (§6).
 - What the owner reviews, and where a pause is expected (§13).
