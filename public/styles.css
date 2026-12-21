@@ -1058,6 +1058,64 @@ input:focus-visible + .position-cell {
 .file-card {
   position: relative;
 }
+/* The mock's hover arrows: drawn around the document card in the mock's
+   own coordinates, shown only while a mouse hovers an idle zone. Timings are
+   ours: the mock gives none. */
+.drop-zone {
+  container-type: inline-size;
+}
+.drop-arrows {
+  position: absolute;
+  left: -243px;
+  top: 30px;
+  overflow: visible;
+  color: var(--brand);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0s 0.15s;
+}
+.drop-arrow-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.45s ease-in-out;
+}
+.drop-arrow-head,
+.drop-arrow-text {
+  fill: currentColor;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrows {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.15s;
+  }
+  .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrow-line {
+    stroke-dashoffset: 0;
+  }
+  .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrow-head,
+  .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrow-text {
+    opacity: 1;
+    transition-delay: 0.35s;
+  }
+}
+@container (max-width: 639px) {
+  .drop-arrows {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-arrows,
+  .drop-arrows * {
+    transition: none !important;
+  }
+}
 .file-done {
   position: absolute;
   right: 18px;

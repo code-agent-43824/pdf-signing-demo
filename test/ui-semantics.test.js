@@ -381,3 +381,36 @@ test('the waiting dialog runs the mock phases of «Индикатор чтени
   assert.match(rule('.token-reader-wave'), /width: 23px;[\s\S]*token-wave-first 1432ms/);
   assert.match(rule('.token-reader-wave.wave-two'), /animation-name: token-wave-second;/);
 });
+
+test('the upload zone shows the mock arrows only on mouse hover and never takes the pointer', () => {
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  const styles = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'styles.css'), 'utf8');
+  const card = html.match(/<div class="file-card">([\s\S]*?)\n {14}<\/div>/);
+  assert.ok(card, 'the document card');
+  assert.match(
+    card[1],
+    /<svg class="drop-arrows" viewBox="640 450 600 250"[^>]* aria-hidden="true"/,
+  );
+  assert.equal((card[1].match(/class="drop-arrow-text"/g) || []).length, 2, 'both lettering paths');
+  assert.equal((card[1].match(/class="drop-arrow-line[^"]*" pathLength="1"/g) || []).length, 3);
+  assert.doesNotMatch(
+    card[1],
+    /<text|style=/,
+    'lettering is outlined, no font and no inline style',
+  );
+  const base = styles.match(/\n\.drop-arrows \{([^}]*)\}/)[1];
+  assert.match(base, /pointer-events: none;/);
+  assert.match(base, /visibility: hidden;/);
+  assert.match(
+    styles,
+    /@media \(hover: hover\) and \(pointer: fine\) \{\n\s*\.drop-zone:hover:not\(\.is-loading\):not\(\.is-dragging\) \.drop-arrows \{/,
+  );
+  assert.match(
+    styles,
+    /@container \(max-width: 639px\) \{\n\s*\.drop-arrows \{\n\s*display: none;/,
+  );
+  assert.match(
+    styles,
+    /prefers-reduced-motion: reduce\) \{\n\s*\.drop-arrows,\n\s*\.drop-arrows \* \{\n\s*transition: none !important;/,
+  );
+});
