@@ -1,4 +1,10 @@
 (function attachDialogs(root) {
+  // Owner decision 2026-12-21 (docs/JOURNAL.md): a Rutoken PIN is 6 to 32
+  // characters, with no override for a shorter one. The field's maxlength
+  // in index.html carries the same maximum.
+  const RUTOKEN_PIN_MIN_LENGTH = 6;
+  const RUTOKEN_PIN_MAX_LENGTH = 32;
+
   function createDialogManager(document) {
     let activeDialog = null;
 
@@ -17,7 +23,7 @@
       reject(error);
     }
 
-    function openPin({ title = 'Введите PIN-код токена.', errorMessage = '' } = {}) {
+    function openPin({ errorMessage = '' } = {}) {
       return new Promise((resolve, reject) => {
         close();
         const fragment = document
@@ -25,31 +31,20 @@
           .content.cloneNode(true);
         const backdrop = fragment.querySelector('.dialog-backdrop');
         const form = fragment.querySelector('#rutokenPinForm');
-        const prompt = fragment.querySelector('#rutokenPinPrompt');
         const input = fragment.querySelector('#rutokenPinInput');
         const error = fragment.querySelector('#rutokenPinError');
         const confirm = fragment.querySelector('#confirmRutokenPin');
         const cancel = fragment.querySelector('#cancelRutokenPin');
         activeDialog = backdrop;
-        prompt.textContent = title;
         if (errorMessage) {
           error.textContent = errorMessage;
           error.classList.remove('hidden');
         }
-        let shortPinConfirmed = false;
         const submit = () => {
           let pin = String(input.value || '');
-          if (!pin) {
-            error.textContent = 'PIN-код пустой.';
+          if (pin.length < RUTOKEN_PIN_MIN_LENGTH || pin.length > RUTOKEN_PIN_MAX_LENGTH) {
+            error.textContent = `PIN-код Рутокена — от ${RUTOKEN_PIN_MIN_LENGTH} до ${RUTOKEN_PIN_MAX_LENGTH} символов.`;
             error.classList.remove('hidden');
-            input.focus();
-            return;
-          }
-          if (pin.length < 6 && !shortPinConfirmed) {
-            error.textContent =
-              'PIN короче 6 символов. Проверьте его и нажмите «Продолжить» ещё раз: неверный PIN расходует попытку на токене.';
-            error.classList.remove('hidden');
-            shortPinConfirmed = true;
             input.focus();
             return;
           }
@@ -59,7 +54,6 @@
           pin = '';
         };
         input.addEventListener('input', () => {
-          shortPinConfirmed = false;
           error.classList.add('hidden');
         });
         input.addEventListener('keydown', (event) => {

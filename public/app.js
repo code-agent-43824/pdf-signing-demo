@@ -87,7 +87,7 @@ const CRYPTO_DIAGNOSTIC_LAYOUTS = {
   rutoken: [
     { key: 'extension', label: 'Расширение Рутокен', download: RUTOKEN_PLUGIN_PAGE },
     { key: 'plugin', label: 'Плагин Рутокен', download: RUTOKEN_PLUGIN_PAGE },
-    { key: 'token', label: 'Вставленный токен' },
+    { key: 'token', label: 'Подключенный токен' },
   ],
 };
 
@@ -1906,10 +1906,7 @@ async function ensureRutokenLogin(deviceId) {
     let pin = '';
     let loginError = null;
     try {
-      pin = await dialogManager.openPin({
-        title: 'Рутокен не запрашивает PIN сам. Введите PIN-код токена, чтобы продолжить подпись.',
-        errorMessage,
-      });
+      pin = await dialogManager.openPin({ errorMessage });
       await withOperationalCryptoBusyOverlay(
         'Проверяю PIN-код на Рутокене…',
         () => plugin.login(deviceId, pin),
@@ -1930,12 +1927,11 @@ async function ensureRutokenLogin(deviceId) {
         input.value = '';
       });
     }
-    const message = rutokenAdapter.getErrorMessage(loginError, plugin);
     const retriesLeft = await rutokenAdapter.getPinRetriesLeft(plugin, deviceId);
-    const retriesSuffix = Number.isFinite(Number(retriesLeft))
-      ? ` Осталось попыток: ${retriesLeft}.`
-      : '';
-    errorMessage = `Не удалось авторизоваться: ${message}.${retriesSuffix}`;
+    const retriesSuffix = Number.isFinite(retriesLeft) ? ` Осталось попыток: ${retriesLeft}` : '';
+    errorMessage = rutokenAdapter.isIncorrectPinError(loginError, plugin)
+      ? `Неверный PIN-код.${retriesSuffix}`
+      : `Не удалось авторизоваться: ${rutokenAdapter.getErrorMessage(loginError, plugin)}.${retriesSuffix}`;
   }
   await withOperationalCryptoBusyOverlay(
     'Проверяю закрытый ключ на Рутокене…',

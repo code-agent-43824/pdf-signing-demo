@@ -1,5 +1,6 @@
 (function attachRutokenAdapter(root) {
   const certificates = root.PdfSigningCertificates;
+  const TOKEN_MISSING_TEXT = 'вставьте токен для продолжения работы';
 
   function normalizeBase64(value) {
     return String(value || '')
@@ -176,6 +177,14 @@
     );
   }
 
+  // A wrong PIN is told apart by the plugin's own constant
+  // (`errorCodes.PIN_INCORRECT` in the Rutoken Plugin API reference).
+  function isIncorrectPinError(error, plugin) {
+    const code = getErrorCode(error);
+    const expected = Number(plugin?.errorCodes?.PIN_INCORRECT);
+    return Number.isFinite(code) && Number.isFinite(expected) && code === expected;
+  }
+
   // USER certificates first, then those stored without a category (owner
   // decision 2026-10-03, docs/JOURNAL.md); the key of either is checked after
   // PIN, before signing. onSkipped(reason) hears about every listed
@@ -324,16 +333,21 @@
     return normalizeBase64(cmsSignature);
   }
 
+  // Number(null) is 0, so a missing count must not pass as "no retries left".
+  function retryCount(value) {
+    return value === null || value === undefined || value === '' ? null : Number(value);
+  }
+
   async function getPinRetriesLeft(plugin, deviceId) {
     try {
       const pinsInfo = await plugin.getDeviceInfo(deviceId, plugin.TOKEN_INFO_PINS_INFO);
-      if (Number.isFinite(Number(pinsInfo?.retriesLeft))) return Number(pinsInfo.retriesLeft);
+      if (Number.isFinite(retryCount(pinsInfo?.retriesLeft))) return Number(pinsInfo.retriesLeft);
     } catch (_error) {
       /* use legacy fallback */
     }
     try {
       const retriesLeft = await plugin.getDeviceInfo(deviceId, plugin.TOKEN_INFO_PIN_RETRIES_LEFT);
-      if (Number.isFinite(Number(retriesLeft))) return Number(retriesLeft);
+      if (Number.isFinite(retryCount(retriesLeft))) return Number(retriesLeft);
     } catch (_error) {
       /* no retry metadata */
     }
@@ -466,7 +480,7 @@
         if (deviceIds?.length) {
           diagnostic('token', 'ready', tokenLabels[0] || `Подключено: ${deviceIds.length}`);
         } else {
-          diagnostic('token', 'error', 'не вставлен');
+          diagnostic('token', 'error', TOKEN_MISSING_TEXT);
         }
         return {
           ready: true,
@@ -501,7 +515,7 @@
         diagnostic(
           'token',
           type === 'connected' ? 'pending' : 'error',
-          type === 'connected' ? 'обновление…' : 'не вставлен',
+          type === 'connected' ? 'обновление…' : TOKEN_MISSING_TEXT,
         );
         void emitTokenEvent({ phase: 'detected', type, slotId });
 
@@ -616,7 +630,7 @@
         const plugin = await withResponseTimeout(root.rutoken.loadPlugin(), 'plugin');
         if (!plugin?.valid) throw new Error('Не удалось загрузить Рутокен Плагин.');
         client = plugin;
-        diagnostic('plugin', 'ready', 'доступен');
+        diagnostic('plugin', 'ready', 'доступно');
         attachTokenMonitor(plugin);
         return refresh();
       } catch (error) {
@@ -655,6 +669,7 @@
     getErrorMessage,
     getPinRetriesLeft,
     isAlreadyLoggedInError,
+    isIncorrectPinError,
     sign,
   });
 })(window);

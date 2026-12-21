@@ -22,9 +22,9 @@
             <section id="documentStep" class="step is-active" aria-labelledby="documentStepTitle">
               <div class="step-head">
                 <span class="step-number">1</span>
-                <h2 id="documentStepTitle" class="step-title">Исходный документ</h2>
+                <h2 id="documentStepTitle" class="step-title">Выбор PDF-документа</h2>
               </div>
-              <p id="documentHint" class="step-copy">PDF выбирается вручную для каждой новой подписи. Максимум 10 МБ</p>
+              <p id="documentHint" class="step-copy">Для повторного подписания документа необходимо перевыбрать документ. Максимум 10 МБ</p>
               <div id="uploadedFile" class="uploaded-file hidden">
                 <span class="uploaded-icon"><img src="./assets/icons/file.svg" alt="" width="20" height="20" /></span>
                 <span class="uploaded-copy">
@@ -44,7 +44,7 @@
                 <h2 id="pluginStepTitle" class="step-title">Выбор плагина</h2>
               </div>
               <div class="step-body">
-                <p class="step-copy">Выберите плагин подписания. Сертификаты станут доступны, когда плагин будет готов.</p>
+                <p class="step-copy">Для выбора активного плагина должны быть доступны все компоненты плагина</p>
                 <div class="plugin-options" role="radiogroup" aria-label="Выбор криптоплагина">
                   <div class="plugin-option" data-plugin-option="rutoken">
                     <label class="plugin-choice">
@@ -320,13 +320,12 @@
       <div class="dialog-backdrop modal-backdrop">
         <form id="rutokenPinForm" class="modal pin-modal" role="dialog" aria-modal="true" aria-labelledby="rutokenPinTitle" autocomplete="off">
           <div class="modal-copy is-left">
-            <p id="rutokenPinTitle" class="modal-title">PIN-код Рутокен</p>
-            <span id="rutokenPinPrompt">Введите PIN-код токена.</span>
+            <p id="rutokenPinTitle" class="modal-title">Введите PIN-код Рутокен</p>
           </div>
           <label class="pin-field">
             PIN-код
+            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="one-time-code" maxlength="32" aria-label="PIN-код Рутокен" />
             <span id="rutokenPinError" class="pin-error hidden" role="alert"></span>
-            <input id="rutokenPinInput" class="pin-input" data-sensitive-input type="password" inputmode="text" autocomplete="one-time-code" aria-label="PIN-код Рутокен" />
           </label>
           <div class="modal-actions">
             <button id="cancelRutokenPin" class="secondary-button" type="button">Отмена</button>

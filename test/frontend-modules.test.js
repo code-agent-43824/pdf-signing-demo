@@ -167,7 +167,7 @@ test('certificate helpers preserve date, key-usage and DN boundaries', () => {
   );
 });
 
-test('Rutoken PIN dialog preserves letters and requires deliberate retry for a short PIN', async () => {
+test('Rutoken PIN dialog preserves letters and takes only 6 to 32 characters', async () => {
   const window = loadBrowserModule('dialogs.js');
   const elements = new Map();
   const node = () => ({
@@ -190,7 +190,6 @@ test('Rutoken PIN dialog preserves letters and requires deliberate retry for a s
   for (const id of [
     '.dialog-backdrop',
     '#rutokenPinForm',
-    '#rutokenPinPrompt',
     '#rutokenPinInput',
     '#rutokenPinError',
     '#confirmRutokenPin',
@@ -269,14 +268,37 @@ test('Rutoken PIN dialog preserves letters and requires deliberate retry for a s
   assert.equal(submitDefaultPrevented, true);
   assert.equal(input.value, '');
 
-  const shortPin = dialogs.openPin();
-  input.value = '123';
-  input.listeners.input();
-  confirm.listeners.click();
-  assert.equal(elements.get('#rutokenPinError').textContent.includes('короче 6'), true);
-  assert.equal(input.value, '123');
-  confirm.listeners.click();
-  assert.equal(await shortPin, '123');
+  // Owner decision 2026-12-21: no override for a PIN outside 6 to 32
+  // characters, however many times «Продолжить» is pressed.
+  let outOfRangePin = null;
+  dialogs.openPin().then((pin) => {
+    outOfRangePin = pin;
+  });
+  for (const value of ['', '12345', 'x'.repeat(33)]) {
+    input.value = value;
+    input.listeners.input();
+    confirm.listeners.click();
+    confirm.listeners.click();
+    await Promise.resolve();
+    assert.equal(outOfRangePin, null);
+    assert.equal(
+      elements.get('#rutokenPinError').textContent,
+      'PIN-код Рутокена — от 6 до 32 символов.',
+    );
+    assert.equal(input.value, value);
+  }
+  for (const value of ['123456', 'y'.repeat(32)]) {
+    input.value = value;
+    input.listeners.input();
+    confirm.listeners.click();
+    await Promise.resolve();
+    assert.equal(outOfRangePin, value);
+    outOfRangePin = null;
+    dialogs.openPin().then((pin) => {
+      outOfRangePin = pin;
+    });
+  }
+  dialogs.close();
 
   const cancelledPin = dialogs.openPin();
   input.value = 'secret';
@@ -500,7 +522,7 @@ test('CryptoPro environment owns plugin discovery, diagnostics and certificate r
   assert.deepEqual(Array.from(snapshot.certificates), []);
   assert.deepEqual({ ...snapshot.skippedCertificates }, { unreadable: 1 });
   assert.deepEqual(diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
-  assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступен' });
+  assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступно' });
   assert.deepEqual(diagnostics.get('csp'), { state: 'ready', text: '5.0' });
   assert.equal(
     environment.isOperational({
@@ -605,7 +627,7 @@ test('CryptoPro diagnostics tell a missing extension from a missing plugin or CS
   await assert.rejects(storeFailure.environment.initialize(), /store error/);
   assert.deepEqual(storeFailure.states(), {
     extension: 'ready: доступно',
-    plugin: 'ready: доступен',
+    plugin: 'ready: доступно',
     csp: 'error: недоступен',
   });
 
@@ -711,6 +733,30 @@ test('Rutoken adapter keeps signing detached and maps provider login errors', as
   );
   assert.equal(adapter.isAlreadyLoggedInError(new Error('93'), plugin), true);
   assert.equal(adapter.getErrorMessage(new Error('93'), plugin), 'ALREADY_LOGGED_IN (93)');
+});
+
+test('Rutoken wrong PIN is recognised by the plugin constant and retries stay unknown when absent', async () => {
+  const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
+  const adapter = window.PdfSigningRutoken;
+  // The value comes from the plugin; 17 is what the API reference lists.
+  const plugin = { errorCodes: { PIN_INCORRECT: 17, PIN_LOCKED: 18 } };
+  assert.equal(adapter.isIncorrectPinError(new Error('17'), plugin), true);
+  assert.equal(adapter.isIncorrectPinError(new Error('18'), plugin), false);
+  assert.equal(adapter.isIncorrectPinError(new Error('17'), {}), false);
+  assert.equal(adapter.isIncorrectPinError(new Error('PIN rejected'), plugin), false);
+
+  const answers = (pinsInfo, legacy) => ({
+    TOKEN_INFO_PINS_INFO: 'pins',
+    TOKEN_INFO_PIN_RETRIES_LEFT: 'legacy',
+    async getDeviceInfo(_deviceId, kind) {
+      return kind === 'pins' ? pinsInfo : legacy;
+    },
+  });
+  assert.equal(await adapter.getPinRetriesLeft(answers({ retriesLeft: 2 }, null), 'd'), 2);
+  assert.equal(await adapter.getPinRetriesLeft(answers({ retriesLeft: 0 }, null), 'd'), 0);
+  assert.equal(await adapter.getPinRetriesLeft(answers({ retriesLeft: null }, '3'), 'd'), 3);
+  assert.equal(await adapter.getPinRetriesLeft(answers({ retriesLeft: null }, null), 'd'), null);
+  assert.equal(await adapter.getPinRetriesLeft(answers(undefined, ''), 'd'), null);
 });
 
 test('Rutoken signing reads public-key OID, never the subject name', async () => {
@@ -1091,7 +1137,7 @@ test('Rutoken environment owns discovery, refresh events and debounced token mon
   assert.deepEqual(Array.from(snapshot.certificates), []);
   assert.deepEqual({ ...snapshot.skippedCertificates }, { unreadable: 1 });
   assert.deepEqual(diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
-  assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступен' });
+  assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступно' });
   assert.deepEqual(diagnostics.get('token'), { state: 'ready', text: 'Token 7' });
   assert.deepEqual(browserEvents, ['focus', 'pageshow']);
   assert.deepEqual(documentEvents, ['visibilitychange']);
@@ -1111,7 +1157,10 @@ test('Rutoken environment owns discovery, refresh events and debounced token mon
   assert.equal(tokenEvents[0].phase, 'detected');
   assert.equal(tokenEvents[1].phase, 'refreshed');
   assert.deepEqual(Array.from(tokenEvents[1].snapshot.deviceIds), []);
-  assert.deepEqual(diagnostics.get('token'), { state: 'error', text: 'не вставлен' });
+  assert.deepEqual(diagnostics.get('token'), {
+    state: 'error',
+    text: 'вставьте токен для продолжения работы',
+  });
 
   window.rutoken.isExtensionInstalled = async () => false;
   await assert.rejects(environment.initialize(), /Не найдено расширение/);
@@ -1239,7 +1288,7 @@ test('Rutoken environment asks content.js itself when inject.js has not run', as
   const snapshot = await page.environment.initialize();
   assert.equal(snapshot.ready, true);
   assert.deepEqual(page.diagnostics.get('extension'), { state: 'ready', text: 'доступно' });
-  assert.deepEqual(page.diagnostics.get('plugin'), { state: 'ready', text: 'доступен' });
+  assert.deepEqual(page.diagnostics.get('plugin'), { state: 'ready', text: 'доступно' });
   assert.deepEqual(page.loads, [{ reload: false }]);
   assert.deepEqual(page.posted[0], INITIALIZE_REQUEST);
   assert.equal(page.window[EXTENSION_ID], page.window[EXTENSION_OBJECT_ID]);

@@ -249,9 +249,9 @@
         pluginReady = true;
         // Only the NPAPI loader of old browsers reaches the plugin without it.
         if (!extensionLoaded) diagnostic('extension', 'ready', 'не требуется');
-        diagnostic('plugin', 'ready', 'доступен');
+        diagnostic('plugin', 'ready', 'доступно');
 
-        let cspText = 'доступен';
+        let cspText = 'доступно';
         try {
           const cspVersion = await untilAborted(getCspVersion(plugin), signal);
           if (cspVersion) cspText = cspVersion;

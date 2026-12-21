@@ -1309,10 +1309,6 @@ input:focus-visible + .position-cell {
   box-shadow: 0 0 0 3px rgba(35, 104, 214, 0.1);
 }
 .pin-error {
-  padding: 8px 10px;
-  border: 1px solid #f2b8bc;
-  border-radius: 7px;
-  background: var(--danger-soft);
   color: var(--danger-text);
   font-size: 12px;
   font-weight: 400;
