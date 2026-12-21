@@ -118,7 +118,7 @@
       .replaceAll('"', '&quot;');
   }
 
-  // One choice of the inline certificate list: the adapters offer only
+  // One card of the certificate dialog: the adapters offer only
   // certificates that are valid now and may sign.
   function renderCertificateOption(certificate, index, isSelected) {
     const name = certificate.commonName || certificate.label || '—';
@@ -134,7 +134,7 @@
         <span class="certificate-copy">
           <b title="${escapeHtml(name)}">${escapeHtml(name)}</b>
           <small title="${escapeHtml(issuer)}">Издатель: ${escapeHtml(issuer)}</small>
-          <small>Действует до ${escapeHtml(formatCertificateDate(certificate.validToDate))}</small>${note}
+          <small>Срок действия: до ${escapeHtml(formatCertificateDate(certificate.validToDate))}</small>${note}
         </span>
       </label>`;
   }

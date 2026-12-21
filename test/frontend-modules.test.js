@@ -2143,10 +2143,84 @@ test('legacy issuer text is not presented as a signing reason', () => {
   assert.equal(resolved.signatureObject.reason, '');
 });
 
-test('dialog manager offers only the PIN and signing confirmation dialogs', () => {
+test('certificate dialog returns the checked card and cancels without a choice', async () => {
+  const window = loadBrowserModule('dialogs.js');
+  window.requestAnimationFrame = (callback) => callback();
+  let checked = null;
+  const node = () => ({
+    disabled: false,
+    innerHTML: '',
+    listeners: {},
+    addEventListener(name, callback) {
+      this.listeners[name] = callback;
+    },
+    focus() {},
+    remove() {
+      this.removed = true;
+    },
+    querySelector(selector) {
+      if (!selector.includes('certificate')) return null;
+      if (selector.includes(':checked'))
+        return checked === null ? null : { value: String(checked), focus() {} };
+      return { value: '0', focus() {} };
+    },
+  });
+  const open = (options) => {
+    const elements = new Map(
+      [
+        '.dialog-backdrop',
+        '#certificatePickerList',
+        '#confirmCertificatePicker',
+        '#cancelCertificatePicker',
+        '#closeCertificatePicker',
+      ].map((id) => [id, node()]),
+    );
+    const document = {
+      getElementById: () => ({
+        content: { cloneNode: () => ({ querySelector: (selector) => elements.get(selector) }) },
+      }),
+      body: { appendChild() {} },
+    };
+    const dialogs = window.PdfSigningDialogs.createDialogManager(document);
+    return { elements, result: dialogs.openCertificatePicker(options) };
+  };
+  const certificates = [{ commonName: 'A' }, { commonName: 'B' }];
+  const renderOption = (certificate, index, selected) =>
+    `<${certificate.commonName}:${index}:${selected}>`;
+
+  checked = null;
+  const empty = open({ certificates, selectedIndex: -1, renderOption });
+  assert.equal(empty.elements.get('#certificatePickerList').innerHTML, '<A:0:false><B:1:false>');
+  assert.equal(empty.elements.get('#confirmCertificatePicker').disabled, true);
+  empty.elements.get('#confirmCertificatePicker').listeners.click();
+  empty.elements.get('#closeCertificatePicker').listeners.click();
+  await assert.rejects(empty.result, (error) => error.code === 'USER_CANCELLED');
+  assert.equal(empty.elements.get('.dialog-backdrop').removed, true);
+
+  checked = 1;
+  const chosen = open({ certificates, selectedIndex: 1, renderOption });
+  assert.match(chosen.elements.get('#certificatePickerList').innerHTML, /<B:1:true>/);
+  assert.equal(chosen.elements.get('#confirmCertificatePicker').disabled, false);
+  chosen.elements.get('#confirmCertificatePicker').listeners.click();
+  assert.equal(await chosen.result, 1);
+
+  const escaped = open({ certificates, selectedIndex: 1, renderOption });
+  escaped.elements.get('.dialog-backdrop').listeners.keydown({
+    key: 'Escape',
+    preventDefault() {},
+  });
+  await assert.rejects(escaped.result, (error) => error.code === 'USER_CANCELLED');
+});
+
+test('dialog manager offers the PIN, certificate and signing confirmation dialogs', () => {
   const { PdfSigningDialogs } = loadBrowserModule('dialogs.js');
   const manager = PdfSigningDialogs.createDialogManager({});
-  assert.deepEqual(Object.keys(manager).sort(), ['close', 'openPin', 'openSigningConfirmation']);
+  assert.deepEqual(Object.keys(manager).sort(), [
+    'close',
+    'openCertificatePicker',
+    'openPin',
+    'openSigningConfirmation',
+  ]);
 });
 
 test('certificate list marks uncategorized Rutoken certificates and escapes names', () => {
@@ -2164,7 +2238,7 @@ test('certificate list marks uncategorized Rutoken certificates and escapes name
   assert.match(user, /name="certificate" value="0" checked/);
   assert.match(user, /<b title="Token &lt;user&gt;">Token &lt;user&gt;<\/b>/);
   assert.match(user, /Издатель: CA &quot;Test&quot;/);
-  assert.match(user, /Действует до 04\.12\.2027/);
+  assert.match(user, /Срок действия: до 04\.12\.2027/);
   assert.doesNotMatch(user, /UNSPEC/);
 
   const loose = certificates.renderCertificateOption(

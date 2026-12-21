@@ -120,7 +120,63 @@
       });
     }
 
-    return Object.freeze({ close, openPin, openSigningConfirmation });
+    // The certificate dialog: resolves with the index of the chosen
+    // certificate. The cards come from the caller's renderOption
+    // (certificates.js), each a radio named "certificate" whose value is
+    // its index.
+    function openCertificatePicker({ certificates = [], selectedIndex = -1, renderOption }) {
+      return new Promise((resolve, reject) => {
+        close();
+        const fragment = document
+          .getElementById('certificatePickerDialogTemplate')
+          .content.cloneNode(true);
+        const backdrop = fragment.querySelector('.dialog-backdrop');
+        const list = fragment.querySelector('#certificatePickerList');
+        const confirm = fragment.querySelector('#confirmCertificatePicker');
+        const cancelMessage = 'Выбор сертификата отменён.';
+        list.innerHTML = certificates
+          .map((certificate, index) => renderOption(certificate, index, index === selectedIndex))
+          .join('');
+        const checkedIndex = () => {
+          const input = list.querySelector('input[name="certificate"]:checked');
+          return input ? Number(input.value) : -1;
+        };
+        const sync = () => {
+          confirm.disabled = checkedIndex() < 0;
+        };
+        const choose = () => {
+          const index = checkedIndex();
+          if (index < 0) return;
+          close();
+          resolve(index);
+        };
+        const cancel = () => rejectAndClose(reject, cancelMessage);
+        activeDialog = backdrop;
+        list.addEventListener('change', sync);
+        confirm.addEventListener('click', choose);
+        fragment.querySelector('#cancelCertificatePicker').addEventListener('click', cancel);
+        fragment.querySelector('#closeCertificatePicker').addEventListener('click', cancel);
+        backdrop.addEventListener('click', (event) => {
+          if (event.target === backdrop) cancel();
+        });
+        backdrop.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            cancel();
+          }
+        });
+        sync();
+        document.body.appendChild(backdrop);
+        root.requestAnimationFrame(() => {
+          const focus =
+            list.querySelector('input[name="certificate"]:checked')
+            || list.querySelector('input[name="certificate"]');
+          (focus || confirm).focus();
+        });
+      });
+    }
+
+    return Object.freeze({ close, openCertificatePicker, openPin, openSigningConfirmation });
   }
 
   root.PdfSigningDialogs = Object.freeze({ createDialogManager });

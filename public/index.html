@@ -95,7 +95,15 @@
                   <span id="certificateLoadingText">Загружаем сертификаты…</span>
                 </div>
                 <p id="certificateCountHint" class="step-copy"></p>
-                <div id="certificateList" class="certificate-list" role="radiogroup" aria-label="Сертификаты для подписи"></div>
+                <button id="certificateChooseButton" class="choose-button hidden" type="button">Выбрать сертификат</button>
+                <button id="selectedCertificateButton" class="certificate-card hidden" type="button" title="Выбрать другой сертификат">
+                  <span class="certificate-copy">
+                    <b id="selectedCertificateName"></b>
+                    <small id="selectedCertificateIssuer"></small>
+                    <small id="selectedCertificateValidity"></small>
+                    <small id="selectedCertificateNote" class="certificate-note hidden">Категория на токене не указана (UNSPEC)</small>
+                  </span>
+                </button>
               </div>
             </section>
 
@@ -329,6 +337,25 @@
             <button id="confirmRutokenPin" class="primary-button" type="button">Продолжить</button>
           </div>
         </form>
+      </div>
+    </template>
+
+    <template id="certificatePickerDialogTemplate">
+      <div class="dialog-backdrop modal-backdrop">
+        <div class="modal certificate-modal" role="dialog" aria-modal="true" aria-labelledby="certificatePickerTitle" aria-describedby="certificatePickerText">
+          <button id="closeCertificatePicker" class="icon-button modal-corner" type="button" title="Закрыть" aria-label="Закрыть">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="#1c1c1e" stroke-linecap="round" stroke-width="1.6" /></svg>
+          </button>
+          <div class="modal-copy is-left">
+            <p id="certificatePickerTitle" class="modal-title">Выбор сертификата</p>
+            <span id="certificatePickerText">Выберите сертификат для подписания документа</span>
+          </div>
+          <div id="certificatePickerList" class="certificate-grid" role="radiogroup" aria-label="Сертификаты для подписи"></div>
+          <div class="modal-actions">
+            <button id="cancelCertificatePicker" class="secondary-button" type="button">Отмена</button>
+            <button id="confirmCertificatePicker" class="primary-button" type="button">Выбрать</button>
+          </div>
+        </div>
       </div>
     </template>
 

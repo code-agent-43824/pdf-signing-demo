@@ -318,3 +318,25 @@ test('refresh buttons recheck only the plugin in focus', () => {
   // Placed after the step states, which reset the disabled flags.
   assert.match(app, /renderStampControls\(\);\n\s*renderRefreshButtons\(\);/);
 });
+
+test('certificates are chosen in a dialog; the step shows the button or the chosen card', () => {
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  const step = html.match(/<section id="certificateStep"[\s\S]*?<\/section>/)?.[0] || '';
+  assert.match(step, /id="certificateChooseButton"[^>]*>Выбрать сертификат</);
+  assert.match(step, /id="selectedCertificateButton"/);
+  assert.doesNotMatch(step, /name="certificate"|certificateList/);
+  const dialog =
+    html.match(/<template id="certificatePickerDialogTemplate">[\s\S]*?<\/template>/)?.[0] || '';
+  assert.match(dialog, /class="modal-title">Выбор сертификата</);
+  assert.match(dialog, />Выберите сертификат для подписания документа</);
+  assert.match(dialog, /id="cancelCertificatePicker"[^>]*>Отмена</);
+  assert.match(dialog, /id="confirmCertificatePicker"[^>]*>Выбрать</);
+  assert.match(
+    app,
+    /Сертификаты подгружаются только для активного плагина\. Сейчас активен \$\{getCryptoStackLabel\(\)\}\./,
+  );
+  assert.match(app, /dialogManager\.openCertificatePicker\(/);
+  // A list changed while the dialog was open: the choice is found again by key.
+  assert.match(app, /state\.certificates\.find\(\(item\) => getCertificateKey\(item\) === key\)/);
+});

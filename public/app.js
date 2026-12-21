@@ -133,7 +133,8 @@ const TEMPLATE_TOKEN_OPTIONS = [
   { value: '{signer.serial_number}', label: 'Serial number' },
 ];
 const apiClient = window.PdfSigningApi.createApiClient();
-const { describeSkippedCertificates, renderCertificateOption } = window.PdfSigningCertificates;
+const { describeSkippedCertificates, formatCertificateDate, renderCertificateOption } =
+  window.PdfSigningCertificates;
 const placement = window.PdfSigningPlacement;
 const stampConfigStore = window.PdfSigningStampConfig.createStampConfigStore(
   window.localStorage,
@@ -562,8 +563,6 @@ function renderPluginStep() {
   }
 }
 
-let renderedCertificateList = '';
-
 function renderCertificateStep() {
   const provider = getActiveProviderState();
   const loading = byId('certificateLoading');
@@ -590,31 +589,55 @@ function renderCertificateStep() {
       state.activeCryptoStack === 'rutoken'
         ? 'Нет сертификатов для подписи. Сайт видит сертификаты категории «пользовательский» (USER) и без категории (UNSPEC) на подключённых токенах.'
         : 'Нет сертификатов для подписи. Сайт видит только сертификаты из хранилища «Личное» текущего пользователя.';
-  } else if (state.activeCryptoStack === 'rutoken') {
-    hint =
-      'Сертификаты с подключённых Рутокенов. Наличие закрытого ключа проверяется после ввода PIN.';
   } else {
-    hint = 'Сертификаты из хранилища «Личное» текущего пользователя.';
+    hint = `Сертификаты подгружаются только для активного плагина. Сейчас активен ${getCryptoStackLabel()}.`;
   }
   countNode.textContent = state.pluginReady && skipped ? `${hint} ${skipped}` : hint;
   countNode.classList.toggle('hidden', !countNode.textContent);
 
-  const selectedKey = getCertificateKey(state.selectedCertificate);
-  const listKey = [
-    state.activeCryptoStack,
-    selectedKey,
-    ...state.certificates.map((certificate) => getCertificateKey(certificate)),
-  ].join('|');
-  const list = byId('certificateList');
-  const items = provider.initializing ? [] : state.certificates;
-  if (listKey !== renderedCertificateList || !items.length) {
-    list.innerHTML = items
-      .map((certificate, index) =>
-        renderCertificateOption(certificate, index, getCertificateKey(certificate) === selectedKey),
-      )
-      .join('');
-    renderedCertificateList = items.length ? listKey : '';
+  // The certificates are chosen in a dialog; the step shows the button that
+  // opens it and, once a certificate is chosen, its card in its place.
+  const offered = state.pluginReady && !provider.initializing && certificateCount > 0;
+  const selected = offered ? state.selectedCertificate : null;
+  byId('certificateChooseButton').classList.toggle('hidden', !offered || Boolean(selected));
+  byId('selectedCertificateButton').classList.toggle('hidden', !selected);
+  if (selected) {
+    const name = selected.commonName || selected.label || '—';
+    const issuer = selected.issuerLabel || selected.issuerName || '—';
+    byId('selectedCertificateName').textContent = name;
+    byId('selectedCertificateName').title = name;
+    byId('selectedCertificateIssuer').textContent = `Издатель: ${issuer}`;
+    byId('selectedCertificateIssuer').title = issuer;
+    byId('selectedCertificateValidity').textContent =
+      `Срок действия: до ${formatCertificateDate(selected.validToDate)}`;
+    byId('selectedCertificateNote').classList.toggle('hidden', selected.category !== 'unspec');
   }
+}
+
+async function chooseCertificate() {
+  const offered = state.certificates;
+  if (!offered.length) return;
+  const currentKey = getCertificateKey(state.selectedCertificate);
+  let index;
+  try {
+    index = await dialogManager.openCertificatePicker({
+      certificates: offered,
+      selectedIndex: offered.findIndex(
+        (certificate) => getCertificateKey(certificate) === currentKey,
+      ),
+      renderOption: renderCertificateOption,
+    });
+  } catch (error) {
+    if (error?.code !== 'USER_CANCELLED') showError('Выбор сертификата', error.message);
+    return;
+  }
+  // The list may have changed while the dialog was open (a token removed).
+  const key = getCertificateKey(offered[index]);
+  const certificate = state.certificates.find((item) => getCertificateKey(item) === key);
+  if (!certificate) return;
+  state.selectedCertificate = certificate;
+  updatePrimaryActionState();
+  if (key !== currentKey) schedulePreview({ immediate: true });
 }
 
 // The stamp the server draws: the config with the scale applied. The
@@ -2240,13 +2263,11 @@ document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
   });
 });
 
-byId('certificateList').addEventListener('change', (event) => {
-  const input = event.target.closest('input[name="certificate"]');
-  if (!input) return;
-  state.selectedCertificate = state.certificates[Number(input.value)] || null;
-  updatePrimaryActionState();
-  schedulePreview({ immediate: true });
-});
+for (const id of ['certificateChooseButton', 'selectedCertificateButton']) {
+  byId(id).addEventListener('click', () => {
+    void chooseCertificate();
+  });
+}
 
 document.querySelectorAll('input[name="stampColor"]').forEach((input) => {
   input.addEventListener('change', () => setStampColor(input.value));
