@@ -971,11 +971,25 @@ test('Rutoken offers USER, then uncategorized certificates and counts the hidden
   const now = Math.floor(Date.now() / 1000);
   const valid = { notBefore: now - day, notAfter: now + day };
   const parsed = {
-    usable: { subject: { commonName: 'usable' }, ...valid, keyUsages: ['digitalSignature'] },
+    // The shape Rutoken Plugin 4.13 returns: key usage under extensions.
+    usable: {
+      subject: { commonName: 'usable' },
+      ...valid,
+      extensions: { keyUsage: ['digitalSignature', 'nonRepudiation'], extKeyUsage: ['clientAuth'] },
+    },
     expired: { subject: { commonName: 'expired' }, notBefore: now - 2 * day, notAfter: now - day },
     undated: { subject: { commonName: 'undated' } },
-    encipher: { subject: { commonName: 'encipher' }, ...valid, keyUsages: ['keyEncipherment'] },
-    both: { subject: { commonName: 'both' }, ...valid },
+    encipher: {
+      subject: { commonName: 'encipher' },
+      ...valid,
+      extensions: { keyUsage: ['keyEncipherment'] },
+    },
+    // Only extended key usage: no keyUsage extension, so no limit.
+    both: {
+      subject: { commonName: 'both' },
+      ...valid,
+      extensions: { extKeyUsage: ['clientAuth'] },
+    },
     loose: { subject: { commonName: 'loose' }, ...valid },
     'loose-expired': {
       subject: { commonName: 'loose-expired' },

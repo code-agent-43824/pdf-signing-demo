@@ -247,7 +247,9 @@
             onSkipped('validity');
             continue;
           }
-          const keyUsageSource = parsed?.keyUsages ?? parsed?.keyUsage;
+          // Rutoken Plugin reports key usage as extensions.keyUsage, an array
+          // of names such as 'digitalSignature'; no extension means no limit.
+          const keyUsageSource = parsed?.extensions?.keyUsage;
           const normalizedKeyUsages = certificates
             .collectKeyUsageTokens(keyUsageSource)
             .map((usage) =>
