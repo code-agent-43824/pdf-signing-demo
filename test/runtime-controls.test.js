@@ -26,7 +26,9 @@ async function waitFor(predicate, timeoutMs = 2000) {
 
 // A killed process stays a zombie until its new parent reaps it, and some
 // sandboxes' PID 1 does that only seconds later. A zombie no longer runs, so
-// it counts as stopped; without procfs, signal 0 is the only probe.
+// it counts as stopped; without procfs, signal 0 is the only probe. A
+// process reaped between the probe and the read fails the read with ESRCH
+// (seen on the production host, 2026-12-21): it is gone, so it is stopped.
 function processIsRunning(pid) {
   try {
     process.kill(pid, 0);
@@ -39,6 +41,7 @@ function processIsRunning(pid) {
     stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') return !fs.existsSync('/proc/self/stat');
+    if (error.code === 'ESRCH') return false;
     throw error;
   }
   // The state letter follows the command name, which may contain ") ".
