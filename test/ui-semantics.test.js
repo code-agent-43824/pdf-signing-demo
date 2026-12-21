@@ -277,3 +277,19 @@ test('steps column shows an opened step and marks what lies under the sign bar',
   assert.match(edge, /position: absolute;/);
   assert.match(edge, /pointer-events: none;/);
 });
+
+test('the stamp scale replaces the millimetre fields and reaches the server', () => {
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(html, /Масштаб<\/span>[\s\S]*?<select id="stampScale">/);
+  assert.doesNotMatch(html, /stampWidthMm|stampHeightMm|>мм</);
+  assert.match(app, /const STAMP_SCALES = \[0\.75, 1, 1\.5, 2\];/);
+  // Preview, signing and the occupied positions all use the scaled stamp;
+  // the advanced editor keeps the config without the scale.
+  assert.equal(app.match(/stampConfig: effectiveStampConfig\(\)/g)?.length, 2);
+  assert.doesNotMatch(app, /stampConfig: state\.stampConfig/);
+  assert.equal(
+    app.match(/occupiedPresets\(state\.document\.facts, scaledStampSize\(\)\)/g)?.length,
+    2,
+  );
+});

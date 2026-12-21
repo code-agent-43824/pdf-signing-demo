@@ -47,6 +47,8 @@ const state = {
   previewUrl: null,
   defaultStampConfig: null,
   stampConfig: null,
+  // A personal setting like the colour: kept across documents, not saved.
+  stampScale: 1,
   availableFonts: [],
 };
 
@@ -112,9 +114,9 @@ const STAMP_COLORS = {
   blue: '#2368D6',
   black: '#1E1E1E',
 };
-const POINTS_PER_MM = 72 / 25.4;
-const STAMP_WIDTH_LIMITS = [80, 1200];
-const STAMP_HEIGHT_LIMITS = [40, 1200];
+// Steps of the stamp scale (owner decision 2026-12-21: 0.75x to 2x; the
+// steps inside the range wait for the designer, docs/PLAN.md).
+const STAMP_SCALES = [0.75, 1, 1.5, 2];
 const PREVIEW_DELAY_MS = 500;
 
 const TEMPLATE_TOKEN_OPTIONS = [
@@ -138,6 +140,7 @@ const stampConfigStore = window.PdfSigningStampConfig.createStampConfigStore(
   STAMP_CONFIG_STORAGE_KEY,
 );
 const { clone: cloneConfig, ensureShape: ensureStampConfigShape } = stampConfigStore;
+const { scaleStampConfig } = window.PdfSigningStampConfig;
 const dialogManager = window.PdfSigningDialogs.createDialogManager(document);
 const previewUi = window.PdfSigningPreview.createPreviewUi(document, {
   onExpired: handleResultExpired,
@@ -195,7 +198,7 @@ const signingOrchestrator = window.PdfSigningOrchestrator.createSigningOrchestra
     pdfName: state.document?.name || null,
     pluginReady: state.pluginReady,
     providerLabel: getCryptoStackLabel(),
-    stampConfig: state.stampConfig,
+    stampConfig: effectiveStampConfig(),
     stampPosition: state.selectedStampPosition,
   }),
   localTime: browserLocalTime,
@@ -614,20 +617,15 @@ function renderCertificateStep() {
   }
 }
 
-// Points are whole numbers, so a size typed in millimetres comes back
-// slightly off (70 mm is 198 pt, which is 69.85 mm). The shortest value in
-// millimetres that maps to the same points is shown instead.
-function mmFromPoints(points) {
-  const exact = Number(points) / POINTS_PER_MM;
-  for (const scale of [1, 10]) {
-    const rounded = Math.round(exact * scale) / scale;
-    if (Math.round(rounded * POINTS_PER_MM) === Number(points)) return rounded;
-  }
-  return Math.round(exact * 100) / 100;
+// The stamp the server draws: the config with the scale applied. The
+// advanced editor shows and saves the config without it.
+function effectiveStampConfig() {
+  return scaleStampConfig(state.stampConfig, state.stampScale);
 }
 
-function pointsFromMm(mm, [min, max]) {
-  return Math.min(max, Math.max(min, Math.round(Number(mm) * POINTS_PER_MM)));
+function scaledStampSize() {
+  const appearance = effectiveStampConfig()?.appearance || {};
+  return { width: Number(appearance.width), height: Number(appearance.height) };
 }
 
 function currentStampColor() {
@@ -641,12 +639,8 @@ function currentStampColor() {
 }
 
 function renderStampOccupancy() {
-  const appearance = state.stampConfig?.appearance || {};
   const occupied = state.document
-    ? placement.occupiedPresets(state.document.facts, {
-        width: Number(appearance.width),
-        height: Number(appearance.height),
-      })
+    ? placement.occupiedPresets(state.document.facts, scaledStampSize())
     : new Set();
   document.querySelectorAll('[data-stamp-position]').forEach((input) => {
     const option = input.closest('.position-option');
@@ -676,14 +670,7 @@ function renderStampControls() {
   document.querySelectorAll('input[name="stampColor"]').forEach((input) => {
     input.checked = input.value === color;
   });
-  const appearance = state.stampConfig.appearance;
-  for (const [id, value] of [
-    ['stampWidthMm', appearance.width],
-    ['stampHeightMm', appearance.height],
-  ]) {
-    const input = byId(id);
-    if (document.activeElement !== input) input.value = String(mmFromPoints(value));
-  }
+  byId('stampScale').value = String(state.stampScale);
   updateStampPlacementUi();
   renderStampOccupancy();
 }
@@ -951,12 +938,8 @@ function resetCryptoSelection() {
 // placement of their own.
 function preselectFreeStampPosition() {
   if (!state.selectedStampPosition) return;
-  const appearance = state.stampConfig.appearance;
   const free = placement.firstFreePreset(
-    placement.occupiedPresets(state.document.facts, {
-      width: Number(appearance.width),
-      height: Number(appearance.height),
-    }),
+    placement.occupiedPresets(state.document.facts, scaledStampSize()),
   );
   if (free) placementController.apply(free);
 }
@@ -1038,7 +1021,7 @@ async function runPreview() {
         {
           documentId,
           localTime: browserLocalTime(),
-          stampConfig: state.stampConfig,
+          stampConfig: effectiveStampConfig(),
           ...(state.selectedStampPosition
             ? { requestedStampPosition: state.selectedStampPosition }
             : {}),
@@ -1139,13 +1122,16 @@ function setStampColor(name) {
   schedulePreview();
 }
 
-function setStampSize(key, input, limits) {
-  if (input.value === '' || !Number.isFinite(Number(input.value))) return;
-  const draft = ensureStampConfigShape(state.stampConfig);
-  draft.appearance[key] = pointsFromMm(input.value, limits);
-  state.stampConfig = draft;
+function setStampScale(value) {
+  const scale = Number(value);
+  if (!STAMP_SCALES.includes(scale)) return;
+  state.stampScale = scale;
   renderStampOccupancy();
   schedulePreview();
+}
+
+function formatStampScale(scale) {
+  return `${String(scale).replace('.', ',')}x`;
 }
 
 function normalizeColor(value, fallback = '#000000') {
@@ -2228,16 +2214,12 @@ document.querySelectorAll('[data-stamp-position]').forEach((input) => {
   });
 });
 
-for (const [id, key, limits] of [
-  ['stampWidthMm', 'width', STAMP_WIDTH_LIMITS],
-  ['stampHeightMm', 'height', STAMP_HEIGHT_LIMITS],
-]) {
-  const input = byId(id);
-  input.addEventListener('input', () => setStampSize(key, input, limits));
-  input.addEventListener('change', () => {
-    input.value = String(mmFromPoints(state.stampConfig.appearance[key]));
-  });
-}
+const stampScaleSelect = byId('stampScale');
+stampScaleSelect.replaceChildren(
+  ...STAMP_SCALES.map((scale) => new Option(formatStampScale(scale), String(scale))),
+);
+stampScaleSelect.value = String(state.stampScale);
+stampScaleSelect.addEventListener('change', () => setStampScale(stampScaleSelect.value));
 
 byId('signButton').addEventListener('click', async () => {
   if (!canSign()) return;

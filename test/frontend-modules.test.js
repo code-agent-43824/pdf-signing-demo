@@ -2084,6 +2084,53 @@ test('stamp configuration store merges browser overrides without mutating defaul
   assert.equal(store.has(), false);
 });
 
+test('stamp scale grows the whole stamp and stays inside the server schema', () => {
+  const { PdfSigningStampConfig } = loadBrowserModule('stamp-config.js');
+  const { validateStampConfig } = require('../src/http/validation');
+  const base = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'config', 'stamp-config.json'), 'utf8'),
+  );
+  // The API takes opaque font IDs, not the paths of the server's config.
+  for (const font of Object.values(base.appearance.fonts)) font.path = 'font-0123456789abcdef';
+  const snapshot = JSON.stringify(base);
+
+  const same = PdfSigningStampConfig.scaleStampConfig(base, 1);
+  assert.equal(JSON.stringify(same), snapshot);
+  assert.notEqual(same, base);
+
+  const double = PdfSigningStampConfig.scaleStampConfig(base, 2);
+  assert.equal(double.appearance.width, base.appearance.width * 2);
+  assert.equal(double.appearance.height, base.appearance.height * 2);
+  assert.equal(double.appearance.fonts.title.size, base.appearance.fonts.title.size * 2);
+  assert.equal(double.appearance.layout.startY, base.appearance.layout.startY * 2);
+  assert.equal(double.appearance.borderWidth, base.appearance.borderWidth * 2);
+  assert.equal(double.appearance.separator.y, base.appearance.separator.y * 2);
+  // Pixels per point and the page offsets stay: the stamp grows, the page does not.
+  assert.equal(double.appearance.imageScale, base.appearance.imageScale);
+  assert.equal(double.appearance.layout.defaultMaxLines, base.appearance.layout.defaultMaxLines);
+  assert.equal(JSON.stringify(double.placements), JSON.stringify(base.placements));
+  assert.equal(JSON.stringify(base), snapshot);
+
+  for (const scale of [0.75, 1, 1.5, 2]) {
+    assert.doesNotThrow(() =>
+      validateStampConfig(PdfSigningStampConfig.scaleStampConfig(base, scale)),
+    );
+  }
+
+  // Each value is clamped to the schema: a small font cannot fall under 8,
+  // a thick border cannot pass 16.
+  const edge = JSON.parse(snapshot);
+  edge.appearance.fonts.label.size = 8;
+  edge.appearance.borderWidth = 12;
+  edge.appearance.width = 1000;
+  const small = PdfSigningStampConfig.scaleStampConfig(edge, 0.75);
+  assert.equal(small.appearance.fonts.label.size, 8);
+  const large = PdfSigningStampConfig.scaleStampConfig(edge, 2);
+  assert.equal(large.appearance.borderWidth, 16);
+  assert.equal(large.appearance.width, 1200);
+  assert.doesNotThrow(() => validateStampConfig(small));
+});
+
 test('legacy issuer text is not presented as a signing reason', () => {
   const { PdfSigningStampConfig } = loadBrowserModule('stamp-config.js');
   const store = PdfSigningStampConfig.createStampConfigStore(

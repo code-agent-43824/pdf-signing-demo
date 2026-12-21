@@ -164,9 +164,11 @@ The response's `verification` object is built by `createVerificationResult`;
   pinned twice: `SHA256SUMS` and SHA-384 SRI in `CRYPTO_SCRIPTS` (`app.js`).
   Fonts and images come only from `self`.
 - The stamp controls and the advanced editor behind the gear button write the
-  same stamp config: the size in millimetres maps onto `appearance.width` and
-  `height` in points (`mmFromPoints`/`pointsFromMm`), and a position preset
-  (`placement.js`) never resizes the stamp.
+  same stamp config, but the scale is not part of it: `effectiveStampConfig`
+  (`app.js`) applies `scaleStampConfig` (`stamp-config.js`, bounded by the
+  schema in `src/http/validation.js`) before the preview, the signing and the
+  occupied-position check, while the editor shows and saves the unscaled
+  config. A position preset (`placement.js`) never resizes the stamp.
 - `public/spikes/` (the CAdES-BES provider spike) loads only for
   `?spike=cades-bes` (`startCadesBesSpikeOnRequest`);
   `test/cades-bes-spike.test.js` covers it with the spike's analyzer.

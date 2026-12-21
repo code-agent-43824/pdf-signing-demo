@@ -620,25 +620,30 @@ input:focus-visible + .radio {
 }
 .stamp-row {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr) 96px;
   gap: 8px;
 }
-.stamp-field,
-.size-fields {
+.stamp-field {
+  display: grid;
+  gap: 8px;
   min-width: 0;
   margin: 0;
   padding: 4px;
   border: 0;
 }
-.stamp-field {
-  display: grid;
-  gap: 8px;
-}
-.stamp-field legend {
+.stamp-field legend,
+.stamp-field-title {
   padding: 0;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
+}
+label.stamp-field {
+  padding-top: 0;
+}
+.stamp-field-title {
+  margin-bottom: 4px;
+  line-height: 14px;
 }
 .color-options {
   display: flex;
@@ -719,42 +724,33 @@ input:focus-visible + .position-cell {
   font-size: 11px;
   line-height: 1.35;
 }
-.size-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 0;
+.select-box {
+  position: relative;
+  display: block;
+  max-width: 104px;
 }
-.size-field {
-  display: grid;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-.unit-input {
-  display: flex;
-  align-items: center;
-  padding: 0 10px;
+.select-box select {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
-}
-.unit-input:focus-within {
-  border-color: var(--accent);
-}
-.unit-input input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 0;
-  border: 0;
-  outline: none;
-  background: transparent;
   color: var(--ink);
   font-size: 12px;
+  cursor: pointer;
+  appearance: none;
 }
-.unit-input small {
-  font-weight: 400;
+.select-box select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.select-chevron {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%) rotate(180deg);
+  pointer-events: none;
 }
 
 .sign-bar {
