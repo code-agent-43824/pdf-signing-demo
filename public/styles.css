@@ -1436,10 +1436,17 @@ input:focus-visible + .position-cell {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+/* The mock's waiting dialog is 390×288 with the indicator centred. */
+.modal.busy-card {
+  min-height: 288px;
+  justify-content: center;
+}
+/* The mock's «Индикатор чтения Рутокена»: one 1432 ms cycle runs its three
+   phases, 700 ms ease-in-out each way with the mock's 16 ms pauses. */
 .token-reader {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 67px;
+  height: 67px;
   display: grid;
   place-items: center;
 }
@@ -1455,13 +1462,18 @@ input:focus-visible + .position-cell {
 }
 .token-reader-wave {
   position: absolute;
-  inset: 7px;
+  top: 50%;
+  left: 50%;
+  width: 23px;
+  height: 23px;
   border: 2px solid rgba(217, 30, 38, 0.42);
   border-radius: 50%;
-  animation: token-wave 1.6s ease-out infinite;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  animation: token-wave-first 1432ms ease-in-out infinite;
 }
 .token-reader-wave.wave-two {
-  animation-delay: 0.8s;
+  animation-name: token-wave-second;
 }
 .token-progress {
   width: 190px;
@@ -1472,11 +1484,12 @@ input:focus-visible + .position-cell {
 }
 .token-progress span {
   display: block;
-  width: 38%;
+  width: 72px;
   height: 100%;
   border-radius: inherit;
   background: var(--brand);
-  animation: indeterminate 1.4s ease-in-out infinite;
+  transform: translateX(-62px);
+  animation: token-progress 1432ms ease-in-out infinite;
 }
 
 /* Advanced stamp settings (the editor behind the gear) */
@@ -1908,15 +1921,51 @@ body.has-spike .layout {
     transform: translateY(10px) scale(0.97);
   }
 }
-@keyframes token-wave {
+/* Phase 1 at 0 %, phase 2 from 700 ms (48.883 %) to 716 ms (50 %), phase 3
+   from 1416 ms (98.883 %); the bar then reappears at the left edge. */
+@keyframes token-progress {
   0% {
-    opacity: 0.8;
-    transform: scale(0.45);
+    transform: translateX(-62px);
   }
-  75%,
+  48.883%,
+  50% {
+    transform: translateX(59px);
+  }
+  98.883%,
   100% {
+    transform: translateX(190px);
+  }
+}
+@keyframes token-wave-first {
+  0% {
+    width: 23px;
+    height: 23px;
+    opacity: 0.8;
+  }
+  48.883%,
+  100% {
+    width: 67px;
+    height: 67px;
     opacity: 0;
-    transform: scale(1.35);
+  }
+}
+@keyframes token-wave-second {
+  0% {
+    width: 23px;
+    height: 23px;
+    opacity: 0;
+  }
+  48.883%,
+  50% {
+    width: 23px;
+    height: 23px;
+    opacity: 0.8;
+  }
+  98.883%,
+  100% {
+    width: 67px;
+    height: 67px;
+    opacity: 0;
   }
 }
 

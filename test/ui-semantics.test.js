@@ -350,3 +350,34 @@ test('the upload shows the document icon, real progress and «Документ �
   assert.match(app, /uploadDocumentBytes\(bytes, file\.name, \{\n\s*onProgress:/);
   assert.match(app, /setUploadProgress\(sent === null \? null : sent \* UPLOAD_SENT_SHARE\)/);
 });
+
+test('the waiting dialog runs the mock phases of «Индикатор чтения Рутокена»', () => {
+  const styles = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'styles.css'), 'utf8');
+  const rule = (selector) => {
+    const match = styles.match(new RegExp(`\\n${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`));
+    assert.ok(match, selector);
+    return match[1];
+  };
+  const pixels = (block, property) => Number(block.match(new RegExp(`${property}: (-?\\d+)px`))[1]);
+  const track = rule('.token-progress');
+  const bar = rule('.token-progress span');
+  const trackWidth = pixels(track, 'width');
+  const barWidth = pixels(bar, 'width');
+  assert.equal(trackWidth, 190);
+  assert.equal(barWidth, 72);
+  assert.match(bar, /animation: token-progress 1432ms ease-in-out infinite;/);
+  const keyframes = styles.match(/@keyframes token-progress \{([\s\S]*?)\n\}/)[1];
+  const offsets = [...keyframes.matchAll(/translateX\((-?\d+)px\)/g)].map((item) =>
+    Number(item[1]),
+  );
+  assert.deepEqual(offsets.length, 3);
+  const [start, middle, end] = offsets;
+  assert.equal(barWidth + start, 10, 'phase 1 shows 10 px of the bar at the left edge');
+  assert.equal(middle, (trackWidth - barWidth) / 2, 'phase 2 centres the bar');
+  assert.ok(end >= trackWidth, 'phase 3 moves the bar out on the right');
+  // 700 ms moves with 16 ms pauses: 700 / 1432 and 1416 / 1432.
+  assert.match(keyframes, /48\.883%,\n\s*50% \{/);
+  assert.match(keyframes, /98\.883%,\n\s*100% \{/);
+  assert.match(rule('.token-reader-wave'), /width: 23px;[\s\S]*token-wave-first 1432ms/);
+  assert.match(rule('.token-reader-wave.wave-two'), /animation-name: token-wave-second;/);
+});
