@@ -1059,8 +1059,8 @@ input:focus-visible + .position-cell {
   position: relative;
 }
 /* The mock's hover arrows: drawn around the document card in the mock's
-   own coordinates, shown only while a mouse hovers an idle zone. Timings are
-   ours: the mock gives none. */
+   own coordinates, shown only while a mouse hovers an idle zone. The mock
+   gives no timings: the drawing appears within 250 ms (docs/PLAN.md). */
 .drop-zone {
   container-type: inline-size;
 }
@@ -1082,13 +1082,13 @@ input:focus-visible + .position-cell {
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  transition: stroke-dashoffset 0.45s ease-in-out;
+  transition: stroke-dashoffset 0.25s ease-in-out;
 }
 .drop-arrow-head,
 .drop-arrow-text {
   fill: currentColor;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity 0.15s;
 }
 @media (hover: hover) and (pointer: fine) {
   .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrows {
@@ -1102,7 +1102,7 @@ input:focus-visible + .position-cell {
   .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrow-head,
   .drop-zone:hover:not(.is-loading):not(.is-dragging) .drop-arrow-text {
     opacity: 1;
-    transition-delay: 0.35s;
+    transition-delay: 0.1s;
   }
 }
 @container (max-width: 639px) {
