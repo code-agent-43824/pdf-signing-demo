@@ -293,3 +293,28 @@ test('the stamp scale replaces the millimetre fields and reaches the server', ()
     2,
   );
 });
+
+test('refresh buttons recheck only the plugin in focus', () => {
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  for (const [title, id] of [
+    ['pluginStepTitle', 'pluginRefreshButton'],
+    ['certificateStepTitle', 'certificateRefreshButton'],
+  ]) {
+    assert.match(
+      html,
+      new RegExp(`id="${title}"[^\\n]*\\n\\s*<button id="${id}" class="refresh-button step-tool"`),
+    );
+  }
+  assert.match(app, /byId\('pluginRefreshButton'\)[\s\S]*?refreshActivePlugin\(\);/);
+  assert.match(
+    app,
+    /byId\('certificateRefreshButton'\)[\s\S]*?refreshActivePlugin\(\{ certificatesOnly: true \}\);/,
+  );
+  const refresh = app.match(/async function refreshActivePlugin[\s\S]*?\n}\n/)?.[0] || '';
+  assert.match(refresh, /if \(isCryptoCheckRunning\(\)\) return;/);
+  assert.match(refresh, /initActiveCryptoStack\(\{ force: true \}\)/);
+  assert.doesNotMatch(refresh, /cryptoProviders\.cryptopro|switchCryptoStack/);
+  // Placed after the step states, which reset the disabled flags.
+  assert.match(app, /renderStampControls\(\);\n\s*renderRefreshButtons\(\);/);
+});

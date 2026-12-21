@@ -769,6 +769,7 @@ function updatePrimaryActionState() {
   renderPluginStep();
   renderCertificateStep();
   renderStampControls();
+  renderRefreshButtons();
 
   button.disabled = !canSign();
   button.setAttribute('aria-busy', String(signingWorkflow.active));
@@ -2080,6 +2081,51 @@ async function initActiveCryptoStack({ force = false } = {}) {
   await initCryptoPro();
 }
 
+// ↻ in the plugin and certificate steps. Both act only on the plugin in
+// focus: the other one is not checked until it is pressed (owner decision
+// 2026-12-21). The plugin step checks every component again; the
+// certificate step reads the Rutoken certificates again through the loaded
+// plugin, and CryptoPro reads its store only in a full check.
+let cryptoRefreshRunning = false;
+
+function isCryptoCheckRunning() {
+  return cryptoRefreshRunning || Boolean(getActiveProviderState()?.initializing);
+}
+
+function renderRefreshButtons() {
+  const running = isCryptoCheckRunning();
+  for (const id of ['pluginRefreshButton', 'certificateRefreshButton']) {
+    const button = byId(id);
+    // setStepState has already disabled the controls of a locked step.
+    button.disabled = button.disabled || running;
+    button.classList.toggle('is-spinning', running);
+  }
+}
+
+async function refreshActivePlugin({ certificatesOnly = false } = {}) {
+  if (isCryptoCheckRunning()) return;
+  cryptoRefreshRunning = true;
+  updatePrimaryActionState();
+  try {
+    if (
+      certificatesOnly
+      && state.activeCryptoStack === 'rutoken'
+      && state.cryptoProviders.rutoken.client
+    ) {
+      await withOperationalCryptoBusyOverlay('Читается состояние Рутокена…', () =>
+        requestRutokenEnvironmentRefresh(),
+      );
+    } else {
+      await initActiveCryptoStack({ force: true });
+    }
+  } catch (error) {
+    showError('Не удалось проверить плагин', error.message);
+  } finally {
+    cryptoRefreshRunning = false;
+    updatePrimaryActionState();
+  }
+}
+
 // Pressing a plugin checks it; it is selected once the check finds every
 // component ready. Pressing the plugin in focus that is not ready checks it
 // again (a token inserted, an extension enabled).
@@ -2259,6 +2305,14 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (!byId('errorDialog').classList.contains('hidden')) closeError();
   else if (!byId('resultDialog').classList.contains('hidden')) previewUi.closeResult();
+});
+
+byId('pluginRefreshButton').addEventListener('click', () => {
+  void refreshActivePlugin();
+});
+
+byId('certificateRefreshButton').addEventListener('click', () => {
+  void refreshActivePlugin({ certificatesOnly: true });
 });
 
 byId('stampSettingsButton').addEventListener('click', async () => {
