@@ -340,3 +340,13 @@ test('certificates are chosen in a dialog; the step shows the button or the chos
   // A list changed while the dialog was open: the choice is found again by key.
   assert.match(app, /state\.certificates\.find\(\(item\) => getCertificateKey\(item\) === key\)/);
 });
+
+test('the upload shows the document icon, real progress and «Документ загружен»', () => {
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  assert.doesNotMatch(html, /dropLoader|class="loader/);
+  assert.match(html, /id="dropProgress" class="progress hidden" role="progressbar"/);
+  assert.match(app, /loading: 'Загружаем документ',\n\s*done: 'Документ загружен',/);
+  assert.match(app, /uploadDocumentBytes\(bytes, file\.name, \{\n\s*onProgress:/);
+  assert.match(app, /setUploadProgress\(sent === null \? null : sent \* UPLOAD_SENT_SHARE\)/);
+});

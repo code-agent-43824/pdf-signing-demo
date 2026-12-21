@@ -34,6 +34,38 @@
       };
     }
 
+    // fetch reports no upload progress, so a request that wants it goes
+    // through XMLHttpRequest: the same method, headers, body and answer.
+    // onProgress gets the share of the body sent, 0 to 1, or null while
+    // the browser does not know the body's length.
+    function requestJsonWithProgress(url, payload, fallbackMessage, onProgress) {
+      return new Promise((resolve, reject) => {
+        const request = new root.XMLHttpRequest();
+        request.open('POST', url);
+        request.setRequestHeader('Content-Type', 'application/json');
+        request.upload.addEventListener('progress', (event) => {
+          onProgress(event.lengthComputable && event.total ? event.loaded / event.total : null);
+        });
+        request.addEventListener('load', () => {
+          let data = null;
+          try {
+            data = JSON.parse(request.responseText);
+          } catch {
+            data = null;
+          }
+          if (request.status < 200 || request.status >= 300 || !data?.ok) {
+            reject(createError(data, fallbackMessage));
+            return;
+          }
+          resolve(data);
+        });
+        for (const type of ['error', 'abort', 'timeout']) {
+          request.addEventListener(type, () => reject(createError(null, fallbackMessage)));
+        }
+        request.send(JSON.stringify(payload));
+      });
+    }
+
     // The preview answers with the PDF itself; an error is still JSON.
     async function requestPdf(url, options, fallbackMessage) {
       const response = await fetchImpl(url, options);
@@ -46,8 +78,15 @@
         requestJson('./api/stamp-config', undefined, 'Не удалось загрузить конфиг штампа.'),
       loadFonts: () =>
         requestJson('./api/fonts', undefined, 'Не удалось загрузить список шрифтов.'),
-      uploadDocument: (payload) =>
-        requestJson('./api/sign/document', postJson(payload), 'Не удалось загрузить PDF.'),
+      uploadDocument: (payload, { onProgress } = {}) =>
+        onProgress && root.XMLHttpRequest
+          ? requestJsonWithProgress(
+              './api/sign/document',
+              payload,
+              'Не удалось загрузить PDF.',
+              onProgress,
+            )
+          : requestJson('./api/sign/document', postJson(payload), 'Не удалось загрузить PDF.'),
       preview: (payload, { signal } = {}) =>
         requestPdf(
           './api/sign/preview',

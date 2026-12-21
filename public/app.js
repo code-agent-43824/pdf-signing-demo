@@ -822,29 +822,52 @@ function blobToBase64(blob) {
   });
 }
 
+// The drop zone: idle, dragging, loading (with the upload progress) and
+// done («Документ загружен», shown for UPLOAD_DONE_MS before the document).
 function setDropZoneState(mode, fileName = '') {
   const zone = byId('dropZone');
+  const uploading = mode === 'loading' || mode === 'done';
   zone.classList.toggle('is-dragging', mode === 'dragging');
-  zone.classList.toggle('is-loading', mode === 'loading');
+  zone.classList.toggle('is-loading', uploading);
   zone.setAttribute('aria-busy', String(mode === 'loading'));
-  byId('dropIcon').classList.toggle('hidden', mode === 'loading');
-  byId('dropLoader').classList.toggle('hidden', mode !== 'loading');
-  byId('dropProgress').classList.toggle('hidden', mode !== 'loading');
-  byId('dropTitle').textContent =
-    mode === 'dragging'
-      ? 'Отпустите файл здесь'
-      : mode === 'loading'
-        ? 'Загружаем документ'
-        : 'Перетащите PDF сюда';
-  byId('dropSubtitle').textContent =
-    mode === 'loading' ? fileName : 'или выберите файл на компьютере';
+  byId('dropDone').classList.toggle('hidden', mode !== 'done');
+  byId('dropProgress').classList.toggle('hidden', !uploading);
+  const titles = {
+    dragging: 'Отпустите файл здесь',
+    loading: 'Загружаем документ',
+    done: 'Документ загружен',
+  };
+  byId('dropTitle').textContent = titles[mode] || 'Перетащите PDF сюда';
+  byId('dropSubtitle').textContent = uploading ? fileName : 'или выберите файл на компьютере';
 }
 
-async function uploadDocumentBytes(bytes, name) {
-  return apiClient.uploadDocument({
-    pdfBase64: await blobToBase64(new Blob([bytes], { type: 'application/pdf' })),
-    sourceName: name,
-  });
+// The bar shows the bytes sent up to UPLOAD_SENT_SHARE; the rest is the
+// server's check of the PDF. null: the browser does not know the length.
+const UPLOAD_SENT_SHARE = 0.9;
+const UPLOAD_DONE_MS = 700;
+
+function setUploadProgress(share) {
+  const bar = byId('dropProgress');
+  const known = Number.isFinite(share);
+  const percent = known ? Math.round(Math.min(1, Math.max(0, share)) * 100) : null;
+  bar.classList.toggle('is-indeterminate', !known);
+  byId('dropProgressBar').style.width = known ? `${percent}%` : '';
+  if (known) bar.setAttribute('aria-valuenow', String(percent));
+  else bar.removeAttribute('aria-valuenow');
+  // A replacement keeps the document on screen: the share goes in the label.
+  if (state.document && state.uploadingName) {
+    setPreviewBusy(true, known ? `Загружаем документ… ${percent} %` : 'Загружаем документ…');
+  }
+}
+
+async function uploadDocumentBytes(bytes, name, { onProgress } = {}) {
+  return apiClient.uploadDocument(
+    {
+      pdfBase64: await blobToBase64(new Blob([bytes], { type: 'application/pdf' })),
+      sourceName: name,
+    },
+    { onProgress },
+  );
 }
 
 // The server keeps an upload for DOCUMENT_TTL_MS; an expired one is sent
@@ -896,13 +919,19 @@ async function selectFile(file) {
   // is accepted; a failed one leaves everything as it was.
   cancelPreview();
   state.uploadingName = file.name;
-  if (state.document) setPreviewBusy(true, 'Загружаем документ…');
-  else setDropZoneState('loading', file.name);
+  if (!state.document) setDropZoneState('loading', file.name);
+  setUploadProgress(0);
   updatePrimaryActionState();
   let accepted = false;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const uploaded = await uploadDocumentBytes(bytes, file.name);
+    const uploaded = await uploadDocumentBytes(bytes, file.name, {
+      onProgress: (sent) => {
+        if (generation === uploadGeneration) {
+          setUploadProgress(sent === null ? null : sent * UPLOAD_SENT_SHARE);
+        }
+      },
+    });
     if (generation !== uploadGeneration) return;
     const { documentId, ok: _ok, ...facts } = uploaded;
     const maxSignatures = Number(state.stampConfig?.limits?.maxSignatures || 0);
@@ -914,6 +943,12 @@ async function selectFile(file) {
     }
 
     const replacing = Boolean(state.document);
+    setUploadProgress(1);
+    if (!replacing) {
+      setDropZoneState('done', file.name);
+      await new Promise((resolve) => window.setTimeout(resolve, UPLOAD_DONE_MS));
+      if (generation !== uploadGeneration) return;
+    }
     revokeUrl(state.sourceUrl);
     revokeUrl(state.previewUrl);
     state.document = { id: documentId, name: file.name, size: file.size, bytes, facts };

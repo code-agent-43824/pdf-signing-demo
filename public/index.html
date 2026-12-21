@@ -207,13 +207,15 @@
               <input id="pdfUpload" type="file" accept=".pdf,application/pdf" hidden />
               <div class="file-card">
                 <img id="dropIcon" src="./assets/icons/file-large.svg" alt="" width="46" height="46" />
-                <div id="dropLoader" class="loader hidden"><span></span></div>
+                <span id="dropDone" class="file-done hidden" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="16" height="16"><path d="m3.5 8.3 2.9 2.9 6.1-6.4" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" /></svg>
+                </span>
               </div>
               <div class="drop-copy" aria-live="polite">
                 <p id="dropTitle" class="drop-title">Перетащите PDF сюда</p>
                 <p id="dropSubtitle" class="drop-subtitle">или выберите файл на компьютере</p>
               </div>
-              <div id="dropProgress" class="progress hidden" aria-hidden="true"><span></span></div>
+              <div id="dropProgress" class="progress hidden" role="progressbar" aria-label="Загрузка документа" aria-valuemin="0" aria-valuemax="100"><span id="dropProgressBar"></span></div>
             </div>
 
             <div id="documentPreview" class="document-preview hidden">

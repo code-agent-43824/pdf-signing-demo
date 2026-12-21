@@ -39,6 +39,80 @@ function certificateWithPublicKeyOid(oidHex) {
   return der(0x30, Buffer.concat([tbs, empty, der(0x03, Buffer.from([0]))])).toString('base64');
 }
 
+test('document upload reports progress through XMLHttpRequest with the same request', async () => {
+  const window = loadBrowserModule('api-client.js');
+  const requests = [];
+  class FakeRequest {
+    constructor() {
+      this.listeners = {};
+      this.uploadListeners = {};
+      this.headers = {};
+      this.upload = {
+        addEventListener: (type, callback) => {
+          this.uploadListeners[type] = callback;
+        },
+      };
+      requests.push(this);
+    }
+    open(method, url) {
+      Object.assign(this, { method, url });
+    }
+    setRequestHeader(name, value) {
+      this.headers[name] = value;
+    }
+    addEventListener(type, callback) {
+      this.listeners[type] = callback;
+    }
+    send(body) {
+      this.body = body;
+    }
+    answer(status, text) {
+      Object.assign(this, { status, responseText: text });
+      this.listeners.load();
+    }
+  }
+  window.XMLHttpRequest = FakeRequest;
+  const client = window.PdfSigningApi.createApiClient(async () => {
+    throw new Error('fetch must not be used when progress is asked for');
+  });
+  const progress = [];
+  const done = client.uploadDocument(
+    { pdfBase64: 'JVBERg==', sourceName: 'a.pdf' },
+    { onProgress: (share) => progress.push(share) },
+  );
+  const request = requests[0];
+  assert.equal(request.method, 'POST');
+  assert.equal(request.url, './api/sign/document');
+  assert.equal(request.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(request.body), { pdfBase64: 'JVBERg==', sourceName: 'a.pdf' });
+  request.uploadListeners.progress({ lengthComputable: true, loaded: 25, total: 100 });
+  request.uploadListeners.progress({ lengthComputable: false, loaded: 50, total: 0 });
+  request.answer(200, JSON.stringify({ ok: true, documentId: 'id-1' }));
+  assert.equal((await done).documentId, 'id-1');
+  assert.deepEqual(progress, [0.25, null]);
+
+  const refused = client.uploadDocument({}, { onProgress() {} });
+  requests[1].answer(400, JSON.stringify({ ok: false, code: 'PDF_INVALID', message: 'Не PDF.' }));
+  await assert.rejects(
+    refused,
+    (error) => error.message === 'Не PDF.' && error.code === 'PDF_INVALID',
+  );
+
+  const lost = client.uploadDocument({}, { onProgress() {} });
+  requests[2].listeners.error();
+  await assert.rejects(lost, /^Error: Не удалось загрузить PDF\.$/);
+
+  // Without onProgress the upload stays on fetch.
+  const calls = [];
+  const plain = window.PdfSigningApi.createApiClient(async (url) => {
+    calls.push(url);
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  await plain.uploadDocument({});
+  assert.deepEqual(calls, ['./api/sign/document']);
+  assert.equal(requests.length, 3);
+});
+
 test('frontend API client preserves endpoints, JSON requests and safe errors', async () => {
   const { PdfSigningApi } = loadBrowserModule('api-client.js');
   const calls = [];
