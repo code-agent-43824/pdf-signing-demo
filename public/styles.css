@@ -486,6 +486,10 @@ input:focus-visible + .radio {
   font-size: 10px;
   font-style: normal;
 }
+.plugin-badge.is-neutral {
+  background: var(--line);
+  color: var(--muted);
+}
 .plugin-diagnostics {
   grid-column: 1 / -1;
   display: grid;

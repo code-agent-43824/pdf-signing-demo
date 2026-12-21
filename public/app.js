@@ -355,8 +355,9 @@ function syncSelectedCertificate() {
   if (getCertificateKey(state.selectedCertificate) !== previousKey) schedulePreview();
 }
 
-// The saved choice comes first: the markup always checks Rutoken as the
-// default, so reading the radio first would discard the user's choice.
+// The plugin checked on page load: the last one that was selected, else
+// Rutoken. The markup checks no radio: a plugin is selected only once it is
+// ready (owner decision 2026-12-21, docs/JOURNAL.md).
 function getSavedCryptoStack() {
   try {
     const fromStorage = window.localStorage.getItem(CRYPTO_STACK_STORAGE_KEY);
@@ -366,14 +367,28 @@ function getSavedCryptoStack() {
   } catch (_error) {
     // ignore storage issues
   }
-  const fromDom = document.querySelector('input[name="cryptoStack"]:checked')?.value;
-  return CRYPTO_STACK_LABELS[fromDom] ? fromDom : 'rutoken';
+  return 'rutoken';
 }
 
+// A plugin can be selected only when every component of its diagnostics is
+// ready; until then it is only being checked.
+function isCryptoStackReady(mode) {
+  const provider = state.cryptoProviders[mode];
+  return Boolean(
+    provider?.ready
+      && !provider.initializing
+      && CRYPTO_DIAGNOSTIC_LAYOUTS[mode].every(
+        ({ key }) => provider.diagnostics[key].state === 'ready',
+      ),
+  );
+}
+
+// Only a selected plugin checks its radio and is remembered.
 function syncCryptoStackControls() {
   document.querySelectorAll('input[name="cryptoStack"]').forEach((input) => {
-    input.checked = input.value === state.activeCryptoStack;
+    input.checked = state.pluginReady && input.value === state.activeCryptoStack;
   });
+  if (!state.pluginReady) return;
   try {
     window.localStorage.setItem(CRYPTO_STACK_STORAGE_KEY, state.activeCryptoStack);
   } catch (_error) {
@@ -440,8 +455,9 @@ function loadExternalScript(mode, { reload = false } = {}) {
 
 function syncActiveProviderState() {
   const provider = getActiveProviderState();
-  state.pluginReady = Boolean(provider?.ready);
-  state.certificates = provider?.certificates || [];
+  state.pluginReady = isCryptoStackReady(state.activeCryptoStack);
+  state.certificates = state.pluginReady ? provider?.certificates || [] : [];
+  syncCryptoStackControls();
   syncSelectedCertificate();
   updatePrimaryActionState();
 }
@@ -488,7 +504,7 @@ function renderPluginStep() {
     const isActive = mode === state.activeCryptoStack;
     document
       .querySelector(`[data-plugin-option="${mode}"]`)
-      ?.classList.toggle('is-selected', isActive);
+      ?.classList.toggle('is-selected', isActive && state.pluginReady);
 
     const layout = CRYPTO_DIAGNOSTIC_LAYOUTS[mode];
     const container = document.querySelector(`[data-plugin-diagnostics="${mode}"]`);
@@ -514,11 +530,17 @@ function renderPluginStep() {
     }
 
     const states = layout.map(({ key }) => provider.diagnostics[key].state);
-    const failed = provider.checked && !provider.initializing && states.includes('error');
+    const failed = provider.checked && !provider.initializing && !isCryptoStackReady(mode);
     const badge = document.querySelector(`[data-plugin-badge="${mode}"]`);
     if (badge) {
-      badge.textContent = `${states.filter((value) => value === 'ready').length}/${states.length}`;
-      badge.classList.toggle('hidden', !failed);
+      let text = '';
+      if (!provider.checked) text = 'Не проверен';
+      else if (provider.initializing) text = 'Проверка…';
+      else if (failed)
+        text = `${states.filter((value) => value === 'ready').length}/${states.length}`;
+      badge.textContent = text;
+      badge.classList.toggle('hidden', !text);
+      badge.classList.toggle('is-neutral', !failed);
     }
     // A failed active plugin opens its details once, so the «Скачать» links
     // are in sight; after that the user decides.
@@ -742,10 +764,9 @@ function updatePrimaryActionState() {
   if (!button) return;
   const locked = signingWorkflow.active || state.signed;
   const hasDocument = Boolean(state.document) || state.spike;
-  const provider = getActiveProviderState();
   setStepState('pluginStep', { active: hasDocument, locked });
   setStepState('certificateStep', {
-    active: hasDocument && (provider.checked || state.pluginReady),
+    active: hasDocument && state.pluginReady,
     locked,
   });
   setStepState('stampStep', {
@@ -2049,8 +2070,16 @@ async function initActiveCryptoStack({ force = false } = {}) {
   await initCryptoPro();
 }
 
+// Pressing a plugin checks it; it is selected once the check finds every
+// component ready. Pressing the plugin in focus that is not ready checks it
+// again (a token inserted, an extension enabled).
 async function switchCryptoStack(mode) {
-  if (!CRYPTO_STACK_LABELS[mode] || mode === state.activeCryptoStack) {
+  if (!CRYPTO_STACK_LABELS[mode]) return;
+  if (mode === state.activeCryptoStack) {
+    syncCryptoStackControls();
+    if (!state.pluginReady && !getActiveProviderState().initializing) {
+      await initActiveCryptoStack({ force: true });
+    }
     return;
   }
   if (state.activeCryptoStack === 'cryptopro') {

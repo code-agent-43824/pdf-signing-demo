@@ -180,12 +180,27 @@ test('signing UI is guarded by the explicit client workflow', () => {
   assert.match(workflow, /Signing transition \$\{phase\} -> \$\{event\} is not allowed/);
 });
 
-test('saved crypto stack beats the markup default and leaving CryptoPro stops its wait', () => {
+test('only a ready plugin is selected and remembered; leaving CryptoPro stops its wait', () => {
   const app = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+  // Owner decision 2026-12-21: no plugin is selected in advance; the
+  // remembered one is checked on load and selected only when ready.
+  assert.doesNotMatch(html, /name="cryptoStack"[^>]*\bchecked\b/);
   const savedStack = app.match(/function getSavedCryptoStack\(\) \{[\s\S]*?\n\}/)?.[0] || '';
-  const storageRead = savedStack.indexOf('localStorage.getItem(CRYPTO_STACK_STORAGE_KEY)');
-  const markupRead = savedStack.indexOf('input[name="cryptoStack"]:checked');
-  assert.ok(storageRead !== -1 && markupRead !== -1 && storageRead < markupRead);
+  assert.match(savedStack, /localStorage\.getItem\(CRYPTO_STACK_STORAGE_KEY\)/);
+  assert.doesNotMatch(savedStack, /:checked/);
+  const controls = app.match(/function syncCryptoStackControls\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(
+    controls,
+    /input\.checked = state\.pluginReady && input\.value === state\.activeCryptoStack/,
+  );
+  assert.ok(controls.indexOf('if (!state.pluginReady) return;') < controls.indexOf('setItem'));
+  const sync = app.match(/function syncActiveProviderState\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(sync, /state\.pluginReady = isCryptoStackReady\(state\.activeCryptoStack\)/);
+  assert.match(
+    app,
+    /setStepState\('certificateStep', \{\s*active: hasDocument && state\.pluginReady,/,
+  );
 
   const switchStack =
     app.match(/async function switchCryptoStack\(mode\) \{[\s\S]*?\n\}/)?.[0] || '';
