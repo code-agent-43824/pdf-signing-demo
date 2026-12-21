@@ -430,16 +430,39 @@
     const diagnostic = (key, state, text) => setDiagnostic(key, state, text);
 
     // `component` names the diagnostic that turns into «не отвечает».
+    // Firefox gives a hidden tab no answers from the extension until the tab
+    // is shown, and then the pending call completes (docs/JOURNAL.md,
+    // 2026-12-21). A wait that runs out while the page is hidden is no
+    // verdict: it starts over once the page is visible again.
     function withResponseTimeout(promise, component) {
       let timer = null;
+      let onVisible = null;
+      const stopWaitingForVisibility = () => {
+        if (!onVisible) return;
+        document.removeEventListener('visibilitychange', onVisible);
+        onVisible = null;
+      };
       const timeout = new Promise((_resolve, reject) => {
-        timer = schedule(() => {
+        const expire = () => {
+          if (document.hidden) {
+            onVisible = () => {
+              if (document.hidden) return;
+              stopWaitingForVisibility();
+              timer = schedule(expire, RESPONSE_TIMEOUT_MS);
+            };
+            document.addEventListener('visibilitychange', onVisible);
+            return;
+          }
           const error = new Error(RESPONSE_TIMEOUT_MESSAGES[component]);
           error.unresponsiveComponent = component;
           reject(error);
-        }, RESPONSE_TIMEOUT_MS);
+        };
+        timer = schedule(expire, RESPONSE_TIMEOUT_MS);
       });
-      return Promise.race([promise, timeout]).finally(() => cancelSchedule(timer));
+      return Promise.race([promise, timeout]).finally(() => {
+        cancelSchedule(timer);
+        stopWaitingForVisibility();
+      });
     }
 
     function describeError(error) {

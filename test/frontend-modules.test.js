@@ -1486,6 +1486,105 @@ test('Rutoken initialization reports an extension or plugin that never answers',
   assert.deepEqual(diagnostics.get('plugin'), { state: 'error', text: 'не отвечает' });
 });
 
+test('Rutoken does not call a plugin unresponsive while the tab is hidden', async () => {
+  const window = loadBrowserModules(['certificates.js', 'rutoken-adapter.js']);
+  const diagnostics = new Map();
+  const timers = new Map();
+  const visibilityListeners = new Set();
+  let nextTimer = 1;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const fireTimer = () => {
+    assert.equal(timers.size, 1);
+    const [[id, callback]] = timers;
+    timers.delete(id);
+    callback();
+  };
+  const document = {
+    hidden: true,
+    addEventListener(type, listener) {
+      if (type === 'visibilitychange') visibilityListeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === 'visibilitychange') visibilityListeners.delete(listener);
+    },
+  };
+  const setHidden = (hidden) => {
+    document.hidden = hidden;
+    for (const listener of [...visibilityListeners]) listener();
+  };
+  window.chrome = {};
+  const environment = window.PdfSigningRutoken.createEnvironment({
+    document,
+    async loadScript() {},
+    setDiagnostic(key, state, text) {
+      diagnostics.set(key, { state, text });
+    },
+    schedule(callback) {
+      timers.set(nextTimer, callback);
+      nextTimer += 1;
+      return nextTimer - 1;
+    },
+    cancelSchedule(timer) {
+      timers.delete(timer);
+    },
+  });
+  let answerPlugin;
+  let loadPluginCalls = 0;
+  window.rutoken = {
+    ready: Promise.resolve(),
+    async isExtensionInstalled() {
+      return true;
+    },
+    async isPluginInstalled() {
+      return true;
+    },
+    loadPlugin() {
+      loadPluginCalls += 1;
+      return loadPluginCalls === 1
+        ? new Promise((resolve) => {
+            answerPlugin = resolve;
+          })
+        : new Promise(() => {});
+    },
+  };
+  const plugin = {
+    valid: true,
+    async enumerateDevices() {
+      return [];
+    },
+  };
+
+  // The wait runs out in a hidden tab: no verdict, no timer, one listener.
+  const loading = environment.initialize();
+  await settle();
+  fireTimer();
+  await settle();
+  assert.equal(timers.size, 0);
+  assert.equal(visibilityListeners.size, 1);
+  assert.deepEqual(diagnostics.get('plugin'), { state: 'pending', text: 'Проверка…' });
+
+  // Shown again: a fresh wait starts, and the late answer is accepted.
+  setHidden(false);
+  assert.equal(timers.size, 1);
+  assert.equal(visibilityListeners.size, 0);
+  answerPlugin(plugin);
+  await loading;
+  assert.equal(timers.size, 0);
+  assert.deepEqual(diagnostics.get('plugin'), { state: 'ready', text: 'доступно' });
+
+  // A plugin that stays silent in a visible tab is still unresponsive.
+  setHidden(true);
+  const silent = environment.initialize();
+  await settle();
+  fireTimer();
+  await settle();
+  setHidden(false);
+  fireTimer();
+  await assert.rejects(silent, /Рутокен Плагин не ответил/);
+  assert.equal(visibilityListeners.size, 0);
+  assert.deepEqual(diagnostics.get('plugin'), { state: 'error', text: 'не отвечает' });
+});
+
 test('signing state machine rejects duplicate and impossible workflow transitions', () => {
   const { PdfSigningState } = loadBrowserModule('signing-state.js');
   const changes = [];
