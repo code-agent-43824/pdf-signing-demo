@@ -1550,6 +1550,8 @@ test('signed result expires in an open tab and a 404 download removes stale link
     onExpired: () => {
       expiredCount += 1;
     },
+    // No automatic download here: the test drives every fetch itself.
+    isTouch: () => true,
   });
   const token = 'A'.repeat(43);
   const result = {
@@ -1591,6 +1593,160 @@ test('signed result expires in an open tab and a 404 download removes stale link
   await elements.get('downloadLink').listeners.click({ preventDefault() {} });
   assert.equal(expiredCount, 2);
   assert.equal(elements.get('downloadLink').href, undefined);
+});
+
+test('result window: a computer downloads at once, a touch screen offers sharing instead', async () => {
+  const window = loadBrowserModule('preview-ui.js');
+  const makeDocument = () => {
+    const elements = new Map();
+    const node = () => ({
+      textContent: '',
+      attributes: {},
+      listeners: {},
+      classList: {
+        values: new Set(['hidden']),
+        add(value) {
+          this.values.add(value);
+        },
+        remove(value) {
+          this.values.delete(value);
+        },
+        toggle(value, state) {
+          if (state) this.values.add(value);
+          else this.values.delete(value);
+        },
+        contains(value) {
+          return this.values.has(value);
+        },
+      },
+      addEventListener(name, callback) {
+        this.listeners[name] = callback;
+      },
+      removeAttribute(name) {
+        delete this[name];
+      },
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
+      getAttribute(name) {
+        return this.attributes[name];
+      },
+    });
+    const clicks = [];
+    const document = {
+      elements,
+      clicks,
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, node());
+        return elements.get(id);
+      },
+      addEventListener() {},
+      createElement() {
+        return {
+          click() {
+            clicks.push(this.download);
+          },
+        };
+      },
+    };
+    return document;
+  };
+  window.setTimeout = () => 1;
+  window.clearTimeout = () => {};
+  window.addEventListener = () => {};
+  window.URL = { createObjectURL: () => 'blob:test', revokeObjectURL() {} };
+  const fetches = [];
+  const fetchResult = async (url) => {
+    fetches.push(url);
+    return { ok: true, status: 200, blob: async () => ({}) };
+  };
+  const token = 'B'.repeat(43);
+  const clock = Date.parse('2026-08-25T21:50:00Z');
+  const result = {
+    signedPdfUrl: `./api/results/${token}`,
+    downloadUrl: `./api/results/${token}`,
+    downloadName: 'contract_signed.pdf',
+    resultExpiresAt: '2026-08-25T22:00:00.000Z',
+    verification: {
+      schemaVersion: 1,
+      integrity: {
+        status: 'valid',
+        code: 'CMS_INTEGRITY_VALID',
+        signerCertificateMatched: true,
+        signaturesVerified: 1,
+      },
+      trust: {
+        status: 'not_checked',
+        code: 'CERTIFICATE_TRUST_NOT_CHECKED',
+        checks: {
+          chain: 'not_checked',
+          validity: 'not_checked',
+          revocation: 'not_checked',
+          keyUsage: 'not_checked',
+        },
+      },
+      qualified: { status: 'not_checked', code: 'QUALIFIED_STATUS_NOT_CHECKED' },
+    },
+  };
+  const hidden = (document, id) => document.elements.get(id).classList.contains('hidden');
+
+  // A computer: the file downloads by itself, the window offers the next
+  // document and holds neither «Скачать документ» nor «Поделиться».
+  const desktop = makeDocument();
+  window.navigator = {};
+  const desktopUi = window.PdfSigningPreview.createPreviewUi(desktop, {
+    now: () => clock,
+    fetchResult,
+    isTouch: () => false,
+  });
+  desktopUi.showSigned(result, clock);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fetches, [result.downloadUrl]);
+  assert.deepEqual(desktop.clicks, ['contract_signed.pdf']);
+  assert.equal(hidden(desktop, 'resultDialog'), false);
+  assert.equal(hidden(desktop, 'resultDownloadButton'), true);
+  assert.equal(hidden(desktop, 'resultShareButton'), true);
+  assert.equal(hidden(desktop, 'downloadLink'), false);
+
+  // A touch screen that cannot share files: no automatic download, the
+  // window offers «Скачать документ».
+  fetches.length = 0;
+  const touch = makeDocument();
+  const touchUi = window.PdfSigningPreview.createPreviewUi(touch, {
+    now: () => clock,
+    fetchResult,
+    isTouch: () => true,
+  });
+  touchUi.showSigned(result, clock);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fetches, []);
+  assert.deepEqual(touch.clicks, []);
+  assert.equal(hidden(touch, 'resultDownloadButton'), false);
+  assert.equal(hidden(touch, 'resultShareButton'), true);
+
+  // A touch screen that can share the file: «Поделиться» replaces it.
+  window.File = function File(_parts, name) {
+    this.name = name;
+  };
+  window.navigator = { canShare: () => true };
+  const sharing = makeDocument();
+  const sharingUi = window.PdfSigningPreview.createPreviewUi(sharing, {
+    now: () => clock,
+    fetchResult,
+    isTouch: () => true,
+  });
+  sharingUi.showSigned(result, clock);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sharing.clicks, []);
+  assert.equal(hidden(sharing, 'resultShareButton'), false);
+  assert.equal(hidden(sharing, 'resultDownloadButton'), true);
+  assert.equal(hidden(sharing, 'shareResultButton'), false);
+
+  // «(i)» above the viewer opens the window with the verification details.
+  sharingUi.closeResult();
+  sharingUi.openResult({ details: true });
+  assert.equal(hidden(sharing, 'verificationDetails'), false);
+  assert.equal(sharing.elements.get('resultInfoToggle').attributes['aria-expanded'], 'true');
 });
 
 test('placement controller maps presets and updates config without hidden DOM state', () => {

@@ -63,6 +63,9 @@
       schedule = root.setTimeout.bind(root),
       cancelSchedule = root.clearTimeout.bind(root),
       fetchResult = root.fetch.bind(root),
+      // A touch screen (no hover, as for «Заменить») gets no automatic
+      // download: its result window offers «Поделиться» instead.
+      isTouch = () => Boolean(root.matchMedia?.('(hover: none)').matches),
     } = {},
   ) {
     let currentResult = null;
@@ -89,23 +92,25 @@
             : 'Предпросмотр документа';
     }
 
+    // On a computer the file is already downloading when «Готово!» opens.
+    // On a touch screen the window holds the way to the file: «Поделиться»,
+    // or «Скачать документ» where the browser cannot share a file.
     function setShareAvailable(available) {
+      const touch = Boolean(currentResult?.touch);
       byId('shareResultButton').classList.toggle('hidden', !available);
-      byId('resultShareButton').classList.toggle('hidden', !available);
-      byId('verificationMessage').textContent = available
-        ? 'Скачайте подписанный документ или поделитесь им удобным способом.'
-        : 'Скачайте подписанный документ.';
+      byId('resultShareButton').classList.toggle('hidden', !(touch && available));
+      byId('resultDownloadButton').classList.toggle('hidden', !(touch && !available));
     }
 
     function closeResult() {
       byId('resultDialog').classList.add('hidden');
     }
 
-    function openResult() {
+    function openResult({ details = false } = {}) {
       if (!currentResult) return;
-      setDetailsExpanded(false);
+      setDetailsExpanded(details);
       byId('resultDialog').classList.remove('hidden');
-      byId('resultDownloadButton').focus?.();
+      byId('resultChooseButton').focus?.();
     }
 
     function expireResult() {
@@ -253,6 +258,7 @@
         downloadName: completeData.downloadName || 'document-signed.pdf',
         expiresAt: resultExpiresAt,
         file: null,
+        touch: isTouch(),
       };
       setShareAvailable(false);
       byId('signedPdf').src = completeData.signedPdfUrl;
@@ -262,6 +268,7 @@
       downloadLink.download = currentResult.downloadName;
       downloadLink.classList.remove('hidden');
       expiryTimer = schedule(checkExpiry, Math.max(0, resultExpiresAt.getTime() - nowValue));
+      if (!currentResult.touch) void download();
       openResult();
       void prefetchForSharing(currentResult);
       return resultExpiresAt;

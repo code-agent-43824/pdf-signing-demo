@@ -201,6 +201,15 @@ test('only a ready plugin is selected and remembered; leaving CryptoPro stops it
     app,
     /setStepState\('certificateStep', \{\s*active: hasDocument && state\.pluginReady,/,
   );
+  // A replacement document starts the steps over (owner decision
+  // 2026-12-21): only once it is accepted, so a cancelled picker changes
+  // nothing.
+  const selectFile = app.match(/async function selectFile\(file\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(selectFile, /const replacing = Boolean\(state\.document\);/);
+  assert.match(selectFile, /if \(replacing\) resetCryptoSelection\(\);\s*accepted = true;/);
+  const reset = app.match(/function resetCryptoSelection\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(reset, /state\.activeCryptoStack = mode;\s*state\.selectedCertificate = null;/);
+  assert.doesNotMatch(reset, /stampConfig/);
 
   const switchStack =
     app.match(/async function switchCryptoStack\(mode\) \{[\s\S]*?\n\}/)?.[0] || '';

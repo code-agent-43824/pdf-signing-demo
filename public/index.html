@@ -173,7 +173,7 @@
             <div class="sign-bar">
               <button id="signButton" class="sign-button" type="button" disabled>
                 <span class="button-spinner hidden" aria-hidden="true"></span>
-                <span id="signButtonLabel">Подписать</span>
+                <span id="signButtonLabel">Подписать и скачать</span>
               </button>
             </div>
           </aside>
@@ -247,8 +247,8 @@
           <svg viewBox="0 0 30 30" width="30" height="30"><path d="m7 15.5 5.2 5.2L23 9.8" fill="none" stroke="#29b073" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" /></svg>
         </div>
         <div class="modal-copy">
-          <p id="resultTitle" class="modal-title">Документ подписан</p>
-          <span id="verificationMessage">Скачайте подписанный документ.</span>
+          <p id="resultTitle" class="modal-title">Готово!</p>
+          <span id="verificationMessage">Подпишите следующий документ</span>
         </div>
         <div id="verificationDetails" class="verification-details hidden">
           <div class="verification-grid" role="list" aria-label="Результаты проверки подписи">
@@ -276,8 +276,9 @@
           </div>
           <p id="resultExpiryText" class="verification-expiry"></p>
         </div>
-        <button id="resultDownloadButton" class="primary-button wide" type="button">
-          <img src="./assets/icons/download-white.svg" alt="" width="18" height="18" />
+        <button id="resultChooseButton" class="primary-button wide" type="button">Выбрать документ</button>
+        <button id="resultDownloadButton" class="secondary-button wide hidden" type="button">
+          <img src="./assets/icons/download.svg" alt="" width="18" height="18" />
           Скачать документ
         </button>
         <button id="resultShareButton" class="secondary-button wide hidden" type="button">

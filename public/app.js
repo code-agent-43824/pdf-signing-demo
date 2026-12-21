@@ -162,6 +162,11 @@ const placementController = placement.createPlacementController({
     state.selectedStampPosition = preset;
   },
 });
+// A computer downloads the signed file by itself; a touch screen does not
+// (preview-ui.js), so its button promises only the signature.
+const SIGN_BUTTON_LABEL = window.matchMedia?.('(hover: none)').matches
+  ? 'Подписать'
+  : 'Подписать и скачать';
 const SIGNING_PHASE_LABELS = {
   prepare: 'Готовим документ…',
   sign: 'Подписываем…',
@@ -781,13 +786,14 @@ function updatePrimaryActionState() {
   button.disabled = !canSign();
   button.setAttribute('aria-busy', String(signingWorkflow.active));
   if (!signingWorkflow.active) {
-    byId('signButtonLabel').textContent = state.signed ? 'Документ подписан' : 'Подписать';
+    byId('signButtonLabel').textContent = state.signed ? 'Документ подписан' : SIGN_BUTTON_LABEL;
   }
 }
 
 function setSigningPhase(phase) {
   const label = SIGNING_PHASE_LABELS[phase];
-  byId('signButtonLabel').textContent = label || (state.signed ? 'Документ подписан' : 'Подписать');
+  byId('signButtonLabel').textContent =
+    label || (state.signed ? 'Документ подписан' : SIGN_BUTTON_LABEL);
   byId('signButton').querySelector('.button-spinner').classList.toggle('hidden', !label);
 }
 
@@ -896,6 +902,7 @@ async function selectFile(file) {
       );
     }
 
+    const replacing = Boolean(state.document);
     revokeUrl(state.sourceUrl);
     revokeUrl(state.previewUrl);
     state.document = { id: documentId, name: file.name, size: file.size, bytes, facts };
@@ -905,6 +912,7 @@ async function selectFile(file) {
     if (signingWorkflow.can('reset')) signingWorkflow.transition('reset');
     previewUi.resetSigned(true);
     preselectFreeStampPosition();
+    if (replacing) resetCryptoSelection();
     accepted = true;
   } catch (error) {
     if (generation !== uploadGeneration) return;
@@ -920,6 +928,22 @@ async function selectFile(file) {
       if (accepted) schedulePreview({ immediate: true });
     }
   }
+}
+
+// A new document starts the steps over (owner decision 2026-12-21, as in
+// the design review): the certificate is dropped and the remembered plugin
+// is checked again, as on page load. Personal stamp settings stay.
+function resetCryptoSelection() {
+  const mode = getSavedCryptoStack();
+  if (state.activeCryptoStack === 'cryptopro' && mode !== 'cryptopro') {
+    stopCryptoProInitialization();
+  }
+  state.activeCryptoStack = mode;
+  state.selectedCertificate = null;
+  syncActiveProviderState();
+  initActiveCryptoStack({ force: true }).catch((error) => {
+    showError('Не удалось проверить плагин', error.message);
+  });
 }
 
 // The server reports the signature fields; the user places the stamp. The
@@ -2233,7 +2257,11 @@ byId('signButton').addEventListener('click', async () => {
 byId('resultInfoToggle').addEventListener('click', () => {
   previewUi.toggleDetails();
 });
-byId('resultInfoButton').addEventListener('click', () => previewUi.openResult());
+byId('resultInfoButton').addEventListener('click', () => previewUi.openResult({ details: true }));
+byId('resultChooseButton').addEventListener('click', () => {
+  previewUi.closeResult();
+  openFilePicker();
+});
 byId('resultDownloadButton').addEventListener('click', () => previewUi.download());
 byId('resultShareButton').addEventListener('click', () => previewUi.share());
 byId('shareResultButton').addEventListener('click', () => previewUi.share());
