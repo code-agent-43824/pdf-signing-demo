@@ -58,6 +58,21 @@ test('PDF Signing uses its own production Node path, separate from shared servic
   assert.ok(deploy.includes(`node_bin="${'${NODE_BIN:-'}${runtime}}"`));
 });
 
+test('the only accepted Python advisory is for Pillow 13.0.0 without ImageMath', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.deepEqual(workflow.match(/--ignore-vuln \S+/g), ['--ignore-vuln CVE-2026-137940']);
+  assert.equal(
+    lockedPythonPackages().get('pillow'),
+    '13.0.0',
+    'Pillow changed: drop the --ignore-vuln exception from ci.yml together with this test',
+  );
+  for (const script of fs.readdirSync(path.join(root, 'scripts'))) {
+    if (!script.endsWith('.py')) continue;
+    const source = fs.readFileSync(path.join(root, 'scripts', script), 'utf8');
+    assert.doesNotMatch(source, /ImageMath/, `${script} must not use the vulnerable ImageMath`);
+  }
+});
+
 test('lint tools are exact dev pins that stay out of the runtime trees', () => {
   const packageJson = readJson('package.json');
   assert.deepEqual(Object.keys(packageJson.devDependencies), ['@biomejs/biome']);

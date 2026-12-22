@@ -273,6 +273,10 @@ The response's `verification` object is built by `createVerificationResult`;
   manual check; the panel is removed after the verdict.
 - **`requirements.constraints.txt` pins the transitive closure,** so CI and
   production Pythons resolve the same versions (see its header).
+- **`pip-audit` ignores one Pillow advisory.** Owner decision (2026-12-22):
+  `CVE-2026-137940` in Pillow 13.0.0 had no fixed release, and nothing here
+  calls the affected `ImageMath`. The exception goes away with the next
+  Pillow; `test/supply-chain.test.js` enforces it (`docs/SUPPLY_CHAIN.md`).
 - **CI carries lint/format and secret-scanning gates.** By the owner's decision
   (2026-09-24), closing the gap against §10 of `docs/REMEDIATION_PLAN.md`. The
   tools are CI and developer dependencies only and never reach the server;

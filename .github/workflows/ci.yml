@@ -52,12 +52,16 @@ jobs:
       - name: Bootstrap clean checkout and run all gates
         run: ./scripts/bootstrap-and-test.sh
 
+      # One accepted advisory (docs/SUPPLY_CHAIN.md): Pillow 13.0.0 has no fixed
+      # release, and nothing here calls the affected ImageMath. The exception
+      # goes with the next Pillow; test/supply-chain.test.js enforces that.
       - name: Audit locked Python dependencies
         run: |
           .venv/bin/python -m pip install pip-audit==2.10.1
           .venv/bin/python -m pip_audit \
             --requirement requirements.txt \
             --requirement requirements-dev.txt \
+            --ignore-vuln CVE-2026-137940 \
             --disable-pip
 
   deploy-production:
