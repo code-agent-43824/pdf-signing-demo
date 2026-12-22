@@ -405,8 +405,9 @@
 - [ ] Предусловия от владельца: доступ к дистрибутивам CryptoPro (учётная
   запись cryptopro.ru или архивы), лицензия Рутокена, репозиторий и коммит
   форка SoftHSM, сеть окружения.
-- [ ] Прогон сценария: C1–C6 (CryptoPro, в том числе spike), R1–R8
-  (Рутокен с fake Rutoken, Chrome и Firefox).
+- [~] Прогон сценария: C1–C6 (CryptoPro, в том числе spike), R1–R8
+  (Рутокен с fake Rutoken, Chrome и Firefox). R1–R7 пройдены 21.12;
+  C1–C6 и R8 ждут дистрибутивов CryptoPro.
 - [x] CI красный с 16.10: `npm audit` — критическая GHSA-jqcg-44mw-7w3h в
   `proxy-addr` 2.0.7 (через `express`; подмена IP через IPv4-mapped IPv6 в
   доверенной подсети). Приложение доверяет loopback-прокси и считает лимиты
@@ -538,10 +539,8 @@ CryptoPro — доступно»).
   наличия ключа; проверять после PIN до подписи. Реальный сиротский сертификат
   остаётся аппаратным gate.
 - [x] P1-6: `/pdf-signing` без слэша — redirect 308 в production.
-- [~] P1-3: PAdES baseline — добавить `/M` в PDF; подтвердить CMS signing-time на тестовых
-  подписи обоих провайдеров, проверить возможность исключить signed attribute
-  при создании CMS, затем отдельный crypto-safe срез с conformance gate.
-  Рутокен: CMS spike 03.10 с `addSignTime` содержит `signingTime`.
+- [x] P1-3: PAdES baseline — добавить `/M` в PDF. CMS `signing-time` —
+  в «Отложено» ниже.
 
 - [x] Зафиксировать отчёт и порядок исправлений в
   `docs/EXTERNAL_TEST_REMEDIATION_PLAN.md`, не менять приложение и production.
@@ -600,6 +599,17 @@ CryptoPro — доступно»).
 - [x] Ручной запуск еженедельных проверок (`workflow_dispatch`): без деплоя,
   в своей группе concurrency, с проверкой security-релизов Node. По просьбе
   владельца запущен 27.09, прогон зелёный.
+
+## Отложено
+
+- CMS без `signing-time` — решение владельца 22.12: пока не нужно. Профиль
+  PAdES baseline (ETSI EN 319 142-1) требует время только в `/M`, а Рутокен
+  добавляет его и в CMS (`addSignTime` в
+  `public/modules/rutoken-adapter.js`). На целостность не влияет. Вернуться,
+  если понадобится заявлять соответствие PAdES baseline, и делать сразу для
+  Рутокена и CryptoPro: подтвердить атрибут в CMS CryptoPro, проверить, что
+  его можно исключить, затем проверка на соответствие профилю. До этого
+  соответствие PAdES baseline не заявлять.
 
 ## Замечено попутно
 
