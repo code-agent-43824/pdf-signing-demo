@@ -6,8 +6,9 @@ set -euo pipefail
 
 output_dir="${1:?usage: android-check.sh <output directory>}"
 site='https://mescheryakov.pro/pdf-signing/'
-# x86_64 with ARM translation, so ARM-only applications also run.
-image='system-images;android-30;google_apis;x86_64'
+# x86_64 with ARM translation, so ARM-only applications also run. Android 11
+# has the same, but its Chrome 83 predates the flexbox gap the site uses.
+image='system-images;android-34;google_apis;x86_64'
 sdk="${ANDROID_HOME:?ANDROID_HOME is not set}"
 export ANDROID_AVD_HOME="${HOME}/.android/avd"
 
@@ -40,15 +41,46 @@ input keyevent KEYCODE_MENU'
 # Skips the first-run screens; Chrome reads this file only as the debug app.
 "${adb}" shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line
 am set-debug-app --persistent com.android.chrome
-dumpsys package com.android.chrome | grep -m1 versionName'
+dumpsys package com.android.chrome | grep -m1 versionName
+getprop ro.product.cpu.abilist'
 
 "${adb}" shell am start -W -a android.intent.action.VIEW -d "${site}" com.android.chrome
 sleep 25
 "${adb}" exec-out screencap -p >"${output_dir}/site.png"
-"${adb}" shell uiautomator dump /data/local/tmp/ui.xml
-"${adb}" pull /data/local/tmp/ui.xml "${output_dir}/site.xml"
-grep -q 'Подпишите документ' "${output_dir}/site.xml" || {
-  echo 'android-check: the site heading is not on the screen' >&2
-  exit 1
-}
-echo 'the site is open'
+
+# Chrome gives uiautomator no page text, so the page itself is asked.
+"${adb}" forward tcp:9222 localabstract:chrome_devtools_remote
+node - "${site}" <<'JS'
+(async () => {
+  const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
+  const page = targets.find((target) => target.type === 'page' && target.url === process.argv[2]);
+  if (!page) throw new Error('the site is not open');
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error('no connection to the page'));
+  });
+  const expression = `JSON.stringify({
+    heading: document.querySelector('h1')?.textContent,
+    signButton: document.getElementById('signButton')?.textContent.trim(),
+    media: ['(hover: none)', '(hover: hover)', '(any-hover: hover)', '(pointer: coarse)', '(any-pointer: fine)']
+      .filter((query) => matchMedia(query).matches),
+    touchPoints: navigator.maxTouchPoints,
+    canShare: Boolean(navigator.canShare?.({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] })),
+    width: innerWidth,
+    overflow: document.documentElement.scrollWidth - innerWidth,
+    userAgent: navigator.userAgent,
+  })`;
+  const answer = await new Promise((resolve) => {
+    socket.onmessage = (event) => resolve(JSON.parse(event.data));
+    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } }));
+  });
+  socket.close();
+  const facts = JSON.parse(answer.result.result.value);
+  console.log(facts);
+  if (!facts.heading?.startsWith('Подпишите документ')) throw new Error('the heading is missing');
+})().catch((error) => {
+  console.error(`android-check: ${error.message}`);
+  process.exit(1);
+});
+JS
