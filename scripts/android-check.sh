@@ -41,6 +41,7 @@ input keyevent KEYCODE_MENU'
 # Skips the first-run screens; Chrome reads this file only as the debug app.
 "${adb}" shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line
 am set-debug-app --persistent com.android.chrome
+pm grant com.android.chrome android.permission.POST_NOTIFICATIONS
 dumpsys package com.android.chrome | grep -m1 versionName
 getprop ro.product.cpu.abilist'
 
