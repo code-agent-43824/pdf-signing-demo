@@ -76,7 +76,7 @@ function createVerificationResult(integrity, embeddedIntegrity) {
     integrity: {
       status: 'valid',
       code: 'CMS_INTEGRITY_VALID',
-      signaturesVerified: embeddedIntegrity.length,
+      signaturesVerified: embeddedIntegrity.filter((item) => !item.timestamp).length,
       signerCertificateMatched: true,
       digestAlgorithm: integrity.digestAlgorithm,
       signatureAlgorithm: integrity.signatureAlgorithm,
@@ -191,7 +191,7 @@ function createSigningRouter({
     const { pages, facts, existing } = await inspectPdf(pdf, { signal });
     metrics.observePdf(pdf.length, pages);
     await assertExistingSignatures(pdf, existing, { signal });
-    return { pages, facts, signedByteRanges: existing.signatures.map((item) => item.byteRange) };
+    return { pages, facts, existingSignatures: existing.signatures };
   }
 
   function storedDocument(documentId) {
@@ -237,12 +237,12 @@ function createSigningRouter({
       const sourceBuffer = decodePdfBase64(req.body.pdfBase64);
       const stored = await operationQueue.run(
         async (signal) => {
-          const { pages, facts, signedByteRanges } = await inspectDocument(sourceBuffer, signal);
+          const { pages, facts, existingSignatures } = await inspectDocument(sourceBuffer, signal);
           const documentId = documents.create(
             {
               pdf: sourceBuffer,
               pages,
-              signedByteRanges,
+              existingSignatures,
               downloadName: createDownloadName(req.body.sourceName),
             },
             ownerKeyForRequest(req),
@@ -316,8 +316,8 @@ function createSigningRouter({
             signer = await signerForDocument(source, certificateDer, signal);
           } else {
             signer = await inspectSigner(certificateDer, signal);
-            const { pages, signedByteRanges } = await inspectDocument(uploadedBuffer, signal);
-            source = { pdf: uploadedBuffer, pages, signedByteRanges, downloadName: null };
+            const { pages, existingSignatures } = await inspectDocument(uploadedBuffer, signal);
+            source = { pdf: uploadedBuffer, pages, existingSignatures, downloadName: null };
           }
           // A full storage must refuse before the user signs, not after.
           const ownerKey = ownerKeyForRequest(req);
@@ -340,7 +340,7 @@ function createSigningRouter({
             {
               ...sessionPdf,
               ownerKey,
-              signedByteRanges: source.signedByteRanges,
+              existingSignatures: source.existingSignatures,
               expectedCertificateSha256: signer.certificateSha256,
               downloadName:
                 req.body.sourceName || !source.downloadName
@@ -434,7 +434,10 @@ function createSigningRouter({
             let embeddedIntegrity;
             try {
               embeddedIntegrity = await verifyEveryEmbeddedSignature(signedPdf, {
-                byteRanges: [...session.signedByteRanges, session.byteRange],
+                embedded: [
+                  ...session.existingSignatures,
+                  { byteRange: session.byteRange, timestamp: false },
+                ],
                 expectedLastCertificateSha256: session.expectedCertificateSha256,
                 signal,
               });

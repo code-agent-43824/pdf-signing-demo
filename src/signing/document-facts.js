@@ -101,6 +101,11 @@ function forbidsChanges(signature) {
   });
 }
 
+// A document timestamp occupies a signature field but is nobody's signature.
+function isTimestamp(signature) {
+  return nameOf(signature.get(PDFName.of('SubFilter'))) === '/ETSI.RFC3161';
+}
+
 // The signatures of the document as its structure gives them: the text
 // "/ByteRange" elsewhere in the file is not a signature. A null byteRange is
 // a signature without a usable one.
@@ -115,7 +120,7 @@ function describeExistingSignatures(document) {
     changesForbidden: signatures.some(forbidsChanges),
     signatures: signatures.map((signature) => ({
       byteRange: byteRangeOf(signature),
-      timestamp: nameOf(signature.get(PDFName.of('SubFilter'))) === '/ETSI.RFC3161',
+      timestamp: isTimestamp(signature),
     })),
   };
 }
@@ -150,7 +155,8 @@ function describePdfDocument(document) {
   const signatureFields = [];
   let signatureCount = 0;
   visitSignatureFields(document, (field, widgets) => {
-    if (lookupOptional(field, 'V', PDFDict)) signatureCount += 1;
+    const signature = lookupOptional(field, 'V', PDFDict);
+    if (signature && !isTimestamp(signature)) signatureCount += 1;
     for (const widgetRef of widgets) {
       const widget = resolveDict(context, widgetRef);
       if (!widget) continue;

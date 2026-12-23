@@ -6,9 +6,11 @@ from pathlib import Path
 
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import fields, signers
+from pyhanko.sign.timestamps import DummyTimeStamper
 
 VARIANTS = {
     'sha1': {'md_algorithm': 'sha1'},
+    'pss': {'md_algorithm': 'sha256', 'subfilter': fields.SigSeedSubFilter.PADES},
     'no-changes': {
         'md_algorithm': 'sha256',
         'subfilter': fields.SigSeedSubFilter.PADES,
@@ -27,10 +29,17 @@ VARIANTS = {
 def main():
     variant = sys.argv[1]
     source, certificate, key, output = map(Path, sys.argv[2:6])
-    signer = signers.SimpleSigner.load(key_file=str(key), cert_file=str(certificate))
-    metadata = signers.PdfSignatureMetadata(field_name='Author', **VARIANTS[variant])
+    signer = signers.SimpleSigner.load(
+        key_file=str(key), cert_file=str(certificate), prefer_pss=variant == 'pss'
+    )
     with source.open('rb') as stream:
-        signed = signers.sign_pdf(IncrementalPdfFileWriter(stream), metadata, signer=signer)
+        writer = IncrementalPdfFileWriter(stream)
+        if variant == 'timestamp':
+            timestamper = DummyTimeStamper(signer.signing_cert, signer.signing_key)
+            signed = signers.PdfTimeStamper(timestamper).timestamp_pdf(writer, 'sha256')
+        else:
+            metadata = signers.PdfSignatureMetadata(field_name='Author', **VARIANTS[variant])
+            signed = signers.sign_pdf(writer, metadata, signer=signer)
     output.write_bytes(signed.getvalue())
 
 

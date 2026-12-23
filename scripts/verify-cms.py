@@ -5,7 +5,7 @@ import sys
 from datetime import timezone
 from pathlib import Path
 
-from asn1crypto import algos, cms, core, x509
+from asn1crypto import algos, cms, core, tsp, x509
 from cryptography import x509 as crypto_x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
@@ -15,6 +15,8 @@ from gostcrypto import gosthash, gostsignature
 OID_DATA = '1.2.840.113549.1.7.1'
 OID_CONTENT_TYPE = '1.2.840.113549.1.9.3'
 OID_MESSAGE_DIGEST = '1.2.840.113549.1.9.4'
+OID_TST_INFO = '1.2.840.113549.1.9.16.1.4'
+OID_SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12'
 OID_SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47'
 OID_STREEBOG_256 = '1.2.643.7.1.1.2.2'
 OID_STREEBOG_512 = '1.2.643.7.1.1.2.3'
@@ -29,6 +31,9 @@ GOST_SIGNATURES = {
     '1.2.643.7.1.1.1.2': (gostsignature.MODE_512, OID_STREEBOG_512, 64),
     '1.2.643.7.1.1.3.3': (gostsignature.MODE_512, OID_STREEBOG_512, 64),
 }
+
+OID_RSASSA_PSS = '1.2.840.113549.1.1.10'
+OID_MGF1 = '1.2.840.113549.1.1.8'
 
 RSA_SIGNATURES = {
     '1.2.840.113549.1.1.1',
@@ -212,6 +217,19 @@ def validate_signing_certificate_v2(attribute_value, signer_certificate):
         fail('SIGNING_CERTIFICATE_MISMATCH')
 
 
+def validate_signing_certificate_v1(attribute_value, signer_certificate):
+    try:
+        value = tsp.SigningCertificate.load(attribute_value.dump(), strict=True)
+        cert_hash = value['certs'][0]['cert_hash'].native
+    except Exception:
+        fail('INVALID_SIGNING_CERTIFICATE')
+    # The format fixes SHA-1. It only names the certificate the token carries;
+    # the token's own signature never relies on it.
+    expected_hash = hashlib.sha1(signer_certificate.dump(), usedforsecurity=False).digest()
+    if cert_hash != expected_hash:
+        fail('SIGNING_CERTIFICATE_MISMATCH')
+
+
 def parse_tlv(data, offset):
     if offset >= len(data):
         fail('INVALID_ASN1')
@@ -300,8 +318,51 @@ def verify_gost_signature(certificate, signature_oid, digest_oid, payload, signa
         fail('INVALID_CRYPTOGRAPHIC_SIGNATURE')
 
 
-def verify_standard_signature(certificate, signature_oid, digest_oid, payload, signature):
-    if signature_oid not in RSA_SIGNATURES | ECDSA_SIGNATURES:
+def pss_parameters(algorithm):
+    """Return (hash OID, MGF1 hash OID, salt length) of RSASSA-PSS (RFC 4055)."""
+    try:
+        parameters = algos.RSASSAPSSParams.load(algorithm['parameters'].dump(), strict=True)
+        mask = parameters['mask_gen_algorithm']
+        mask_oid = mask['algorithm'].dotted
+        result = (
+            parameters['hash_algorithm']['algorithm'].dotted,
+            mask['parameters']['algorithm'].dotted,
+            parameters['salt_length'].native,
+        )
+        trailer_field = int(parameters['trailer_field'])
+    except Exception:
+        fail('INVALID_PSS_PARAMETERS')
+    if mask_oid != OID_MGF1 or trailer_field != 1 or result[2] < 0:
+        fail('INVALID_PSS_PARAMETERS')
+    return result
+
+
+def pss_padding(certificate, signature_algorithm, digest_oid):
+    hash_oid, mask_hash_oid, salt_length = pss_parameters(signature_algorithm)
+    # RFC 4056: the attributes are hashed with the declared digest algorithm.
+    if hash_oid != digest_oid:
+        fail('INVALID_PSS_PARAMETERS')
+    mask_definition = DIGESTS.get(mask_hash_oid)
+    if mask_definition is None or mask_definition[2] is None:
+        fail('UNSUPPORTED_DIGEST_ALGORITHM')
+    # A certificate for RSASSA-PSS may restrict the parameters of its key.
+    key_algorithm = certificate['tbs_certificate']['subject_public_key_info']['algorithm']
+    if (
+        key_algorithm['algorithm'].dotted == OID_RSASSA_PSS
+        and key_algorithm['parameters'].native is not None
+    ):
+        key_hash_oid, key_mask_hash_oid, minimum_salt_length = pss_parameters(key_algorithm)
+        if (key_hash_oid, key_mask_hash_oid) != (
+            hash_oid,
+            mask_hash_oid,
+        ) or salt_length < minimum_salt_length:
+            fail('INVALID_PSS_PARAMETERS')
+    return padding.PSS(mgf=padding.MGF1(mask_definition[2]()), salt_length=salt_length)
+
+
+def verify_standard_signature(certificate, signature_algorithm, digest_oid, payload, signature):
+    signature_oid = signature_algorithm['algorithm'].dotted
+    if signature_oid not in RSA_SIGNATURES | ECDSA_SIGNATURES | {OID_RSASSA_PSS}:
         fail('UNSUPPORTED_SIGNATURE_ALGORITHM')
     definition = DIGESTS.get(digest_oid)
     if definition is None or definition[2] is None:
@@ -313,9 +374,13 @@ def verify_standard_signature(certificate, signature_oid, digest_oid, payload, s
     try:
         public_key = crypto_x509.load_der_x509_certificate(certificate.dump()).public_key()
         if isinstance(public_key, rsa.RSAPublicKey):
-            if signature_oid not in RSA_SIGNATURES:
+            if signature_oid == OID_RSASSA_PSS:
+                signature_padding = pss_padding(certificate, signature_algorithm, digest_oid)
+            elif signature_oid in RSA_SIGNATURES:
+                signature_padding = padding.PKCS1v15()
+            else:
                 fail('SIGNATURE_KEY_TYPE_MISMATCH')
-            public_key.verify(signature, payload, padding.PKCS1v15(), hash_algorithm)
+            public_key.verify(signature, payload, signature_padding, hash_algorithm)
         elif isinstance(public_key, ec.EllipticCurvePublicKey):
             if signature_oid not in ECDSA_SIGNATURES:
                 fail('SIGNATURE_KEY_TYPE_MISMATCH')
@@ -328,7 +393,7 @@ def verify_standard_signature(certificate, signature_oid, digest_oid, payload, s
         fail('INVALID_CRYPTOGRAPHIC_SIGNATURE')
 
 
-def verify_cms(cms_der, content, expected_certificate_sha256=None):
+def load_signed_data(cms_der, content_type_oid):
     try:
         content_info = cms.ContentInfo.load(cms_der, strict=True)
     except Exception:
@@ -337,12 +402,14 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
         fail('NON_CANONICAL_CMS_DER')
     if content_info['content_type'].native != 'signed_data':
         fail('CMS_NOT_SIGNED_DATA')
-
     signed_data = content_info['content']
-    if signed_data['encap_content_info']['content_type'].dotted != OID_DATA:
+    if signed_data['encap_content_info']['content_type'].dotted != content_type_oid:
         fail('UNSUPPORTED_CONTENT_TYPE')
-    if signed_data['encap_content_info']['content'].native is not None:
-        fail('CMS_MUST_BE_DETACHED')
+    return signed_data
+
+
+def verify_signer(signed_data, content, check_certificate_reference, expected_sha256=None):
+    """Check the only signer of the CMS over the content bytes."""
     if len(signed_data['signer_infos']) != 1:
         fail('CMS_MUST_HAVE_ONE_SIGNER')
 
@@ -351,20 +418,15 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
     digest_algorithms = {item['algorithm'].dotted for item in signed_data['digest_algorithms']}
     if digest_algorithms != {digest_oid}:
         fail('DIGEST_ALGORITHM_NOT_DECLARED')
-    for algorithm_oid in digest_algorithms:
-        if algorithm_oid not in DIGESTS:
-            fail('UNSUPPORTED_DIGEST_ALGORITHM')
+    if digest_oid not in DIGESTS:
+        fail('UNSUPPORTED_DIGEST_ALGORITHM')
 
     signed_attrs = signer_info['signed_attrs']
     if signed_attrs.native is None:
         fail('SIGNED_ATTRIBUTES_REQUIRED')
     content_type = unique_attribute(signed_attrs, OID_CONTENT_TYPE)
     message_digest = unique_attribute(signed_attrs, OID_MESSAGE_DIGEST)
-    signing_certificate_v2 = unique_attribute(
-        signed_attrs,
-        OID_SIGNING_CERTIFICATE_V2,
-    )
-    if content_type.native != 'data':
+    if content_type.dotted != signed_data['encap_content_info']['content_type'].dotted:
         fail('SIGNED_CONTENT_TYPE_MISMATCH')
     if message_digest.native != digest_bytes(digest_oid, content):
         fail('CONTENT_DIGEST_MISMATCH')
@@ -372,17 +434,18 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
     signer_certificate = select_signer_certificate(signed_data, signer_info)
     signer_identity = certificate_identity(signer_certificate)
     if (
-        expected_certificate_sha256 is not None
-        and signer_identity['certificateSha256'] != expected_certificate_sha256.lower()
+        expected_sha256 is not None
+        and signer_identity['certificateSha256'] != expected_sha256.lower()
     ):
         fail('UNEXPECTED_SIGNER_CERTIFICATE')
-    validate_signing_certificate_v2(signing_certificate_v2, signer_certificate)
+    check_certificate_reference(signed_attrs, signer_certificate)
 
     signed_attrs_der = signed_attrs.untag().dump(force=True)
     expected_implicit_encoding = b'\xa0' + signed_attrs_der[1:]
     if signed_attrs.dump() != expected_implicit_encoding:
         fail('NON_CANONICAL_SIGNED_ATTRIBUTES')
-    signature_oid = signer_info['signature_algorithm']['algorithm'].dotted
+    signature_algorithm = signer_info['signature_algorithm']
+    signature_oid = signature_algorithm['algorithm'].dotted
     signature = signer_info['signature'].native
     if signature_oid in GOST_SIGNATURES:
         verify_gost_signature(
@@ -395,7 +458,7 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
     else:
         verify_standard_signature(
             signer_certificate,
-            signature_oid,
+            signature_algorithm,
             digest_oid,
             signed_attrs_der,
             signature,
@@ -409,11 +472,60 @@ def verify_cms(cms_der, content, expected_certificate_sha256=None):
     }
 
 
+def verify_cms(cms_der, content, expected_certificate_sha256=None):
+    signed_data = load_signed_data(cms_der, OID_DATA)
+    if signed_data['encap_content_info']['content'].native is not None:
+        fail('CMS_MUST_BE_DETACHED')
+
+    def check_certificate_reference(signed_attrs, certificate):
+        validate_signing_certificate_v2(
+            unique_attribute(signed_attrs, OID_SIGNING_CERTIFICATE_V2), certificate
+        )
+
+    return verify_signer(
+        signed_data, content, check_certificate_reference, expected_certificate_sha256
+    )
+
+
+def check_timestamp_certificate_reference(signed_attrs, certificate):
+    """RFC 3161 requires signingCertificate; RFC 5816 allows its second version."""
+    present = {attribute['type'].dotted for attribute in signed_attrs}
+    if not present & {OID_SIGNING_CERTIFICATE, OID_SIGNING_CERTIFICATE_V2}:
+        fail('INVALID_SIGNED_ATTRIBUTES')
+    if OID_SIGNING_CERTIFICATE_V2 in present:
+        validate_signing_certificate_v2(
+            unique_attribute(signed_attrs, OID_SIGNING_CERTIFICATE_V2), certificate
+        )
+    if OID_SIGNING_CERTIFICATE in present:
+        validate_signing_certificate_v1(
+            unique_attribute(signed_attrs, OID_SIGNING_CERTIFICATE), certificate
+        )
+
+
+def verify_timestamp(token_der, content):
+    """Check an RFC 3161 token: it signs a TSTInfo that holds the content digest."""
+    signed_data = load_signed_data(token_der, OID_TST_INFO)
+    encapsulated = signed_data['encap_content_info']['content']
+    if encapsulated.contents is None:
+        fail('INVALID_TIMESTAMP_INFO')
+    tst_info_der = bytes(encapsulated)
+    try:
+        imprint = tsp.TSTInfo.load(tst_info_der, strict=True)['message_imprint']
+        imprint_oid = imprint['hash_algorithm']['algorithm'].dotted
+        imprint_digest = imprint['hashed_message'].native
+    except Exception:
+        fail('INVALID_TIMESTAMP_INFO')
+    if imprint_digest != digest_bytes(imprint_oid, content):
+        fail('CONTENT_DIGEST_MISMATCH')
+    return verify_signer(signed_data, tst_info_der, check_timestamp_certificate_reference)
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(
             'usage: verify-cms.py inspect-certificate <cert.der> | '
-            'verify <cms.der> <content.bin> [expected-cert-sha256]',
+            'verify <cms.der> <content.bin> [expected-cert-sha256] | '
+            'verify-timestamp <token.der> <content.bin>',
         )
     command = sys.argv[1]
     if command == 'inspect-certificate' and len(sys.argv) == 3:
@@ -425,6 +537,8 @@ def main():
             Path(sys.argv[3]).read_bytes(),
             sys.argv[4] if len(sys.argv) == 5 else None,
         )
+    elif command == 'verify-timestamp' and len(sys.argv) == 4:
+        result = verify_timestamp(Path(sys.argv[2]).read_bytes(), Path(sys.argv[3]).read_bytes())
     else:
         raise SystemExit('invalid arguments')
     sys.stdout.write(json.dumps(result, ensure_ascii=False))

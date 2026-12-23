@@ -269,6 +269,12 @@ The response's `verification` object is built by `createVerificationResult`;
 - **Loopback-only listener; metrics answer 404 from outside.** External access
   goes only through Caddy, which returns 404 for `health/metrics`: the metrics
   are for local monitoring (`README.md`, `deploy/mescheryakov.pro.caddy`).
+- **Foreign RSA-PSS signatures and document timestamps are accepted, SHA-1 is
+  not.** Owner decision (2026-12-23): our signature goes beside them once the
+  server has verified them (`verify-timestamp` in `scripts/verify-cms.py`).
+  SHA-1 is open to forgery, so "integrity confirmed" would claim too much; the
+  SHA-1 inside `signingCertificate` only names a timestamp's certificate. A
+  timestamp is not counted as a signature, in the limit or the result.
 - **One signing operation at a time.** The production host is single-core
   (`README.md`); see `SIGNING_CONCURRENCY` in `deploy/pdf-signing-demo.service`.
 - **The stamp config is read-only over the API.** A public user must not change

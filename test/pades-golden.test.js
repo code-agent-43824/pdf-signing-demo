@@ -19,6 +19,7 @@ const { inspectPdf } = require('../src/signing/pdf-inspector');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures');
 const SIMPLE_PDF = path.join(FIXTURE_ROOT, 'pdf', 'simple.pdf');
+const MULTIPAGE_PDF = path.join(FIXTURE_ROOT, 'pdf', 'multipage.pdf');
 
 let tempDir;
 let certPath;
@@ -283,9 +284,8 @@ async function signRepeatedly(source, label, count = 4) {
     const opensslResults = validateEveryCmsWithOpenSsl(currentPdf, `${label}-${signatureIndex}`);
     assert.equal(opensslResults.length, signatureIndex);
     const { existing } = await inspectPdf(currentPdf);
-    const byteRanges = existing.signatures.map((signature) => signature.byteRange);
-    assert.equal(byteRanges.length, signatureIndex);
-    await verifyEveryEmbeddedSignature(currentPdf, { byteRanges });
+    assert.equal(existing.signatures.length, signatureIndex);
+    await verifyEveryEmbeddedSignature(currentPdf, { embedded: existing.signatures });
 
     const pyhankoResult = validatePdfWithPyHanko(signedPdfPath);
     assert.equal(pyhankoResult.ok, true);
@@ -407,6 +407,160 @@ test('existing signatures are checked before signing and refused with a reason',
   );
   await assert.rejects(check(author('no-changes')), refusedWith('DOCUMENT_CHANGES_FORBIDDEN'));
   assert.equal(await check(author('filling-allowed')), 1);
+});
+
+test('a signature is added next to an RSA-PSS signature and a document timestamp', async () => {
+  for (const variant of ['pss', 'timestamp']) {
+    const sourcePath = path.join(tempDir, `other-${variant}.pdf`);
+    execFileSync('python3', [
+      path.join(PROJECT_ROOT, 'test', 'sign_existing.py'),
+      variant,
+      MULTIPAGE_PDF,
+      certPath,
+      keyPath,
+      sourcePath,
+    ]);
+    const source = fs.readFileSync(sourcePath);
+    const { existing, facts } = await inspectPdf(source);
+    await assertExistingSignatures(source, existing);
+    // A timestamp is nobody's signature and is not counted as one.
+    assert.equal(facts.signatureCount, variant === 'pss' ? 1 : 0);
+
+    const prepared = await createPreparedPdf({
+      sourceBuffer: source,
+      signer: { subjectName: 'CN=PDF Signing Golden Test Signer' },
+    });
+    const signed = embedCmsSignature({
+      preparedPdf: prepared.preparedPdf,
+      byteRange: prepared.byteRange,
+      cmsBase64: createCms(prepared.contentToSign, 1).toString('base64'),
+      placeholderLength: prepared.placeholderLength,
+    });
+    const results = await verifyEveryEmbeddedSignature(signed, {
+      embedded: [...existing.signatures, { byteRange: prepared.byteRange, timestamp: false }],
+    });
+    assert.deepEqual(
+      results.map(({ ok, timestamp }) => ({ ok, timestamp })),
+      [
+        { ok: true, timestamp: variant === 'timestamp' },
+        { ok: true, timestamp: false },
+      ],
+    );
+    const signedPath = path.join(tempDir, `beside-${variant}.pdf`);
+    fs.writeFileSync(signedPath, signed);
+    const independent = validatePdfWithPyHanko(signedPath);
+    assert.equal(independent.ok, true);
+    // The stamps of the other pages would change what is already signed.
+    assert.equal(independent.signatures[0].modificationLevel, 'FORM_FILLING');
+
+    const tampered = Buffer.from(source);
+    tampered[tampered.indexOf('%PDF-') + 7] ^= 1;
+    await assert.rejects(assertExistingSignatures(tampered, existing), {
+      code: 'EXISTING_SIGNATURE_REFUSED',
+      reason: 'CONTENT_DIGEST_MISMATCH',
+    });
+    // The kind of the signature decides how it is checked.
+    const [{ byteRange, timestamp }] = existing.signatures;
+    await assert.rejects(
+      assertExistingSignatures(source, {
+        changesForbidden: false,
+        signatures: [{ byteRange, timestamp: !timestamp }],
+      }),
+      { code: 'EXISTING_SIGNATURE_REFUSED', reason: 'UNSUPPORTED_CONTENT_TYPE' },
+    );
+  }
+});
+
+test('the verifier holds RSA-PSS and timestamp tokens to their standards', () => {
+  const script = `
+import hashlib, json, runpy
+from datetime import datetime, timedelta, timezone
+from asn1crypto import algos, cms, core, tsp, x509
+from cryptography import x509 as cx
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+v = runpy.run_path('scripts/verify-cms.py')
+key = rsa.generate_private_key(65537, 2048)
+name = cx.Name([cx.NameAttribute(cx.NameOID.COMMON_NAME, 'Test TSA')])
+now = datetime.now(timezone.utc)
+issued = cx.CertificateBuilder(name, name, key.public_key(), 7, now, now + timedelta(days=1)).sign(key, hashes.SHA256())
+plain = x509.Certificate.load(issued.public_bytes(serialization.Encoding.DER))
+content = b'document'
+
+def pss(hash_name='sha256', mask='sha256', salt=32, trailer=1):
+    return {'algorithm': 'rsassa_pss', 'parameters': algos.RSASSAPSSParams({
+        'hash_algorithm': {'algorithm': hash_name},
+        'mask_gen_algorithm': {'algorithm': 'mgf1', 'parameters': {'algorithm': mask}},
+        'salt_length': salt, 'trailer_field': trailer})}
+
+def restricted(salt):
+    certificate = plain.copy()
+    certificate['tbs_certificate']['subject_public_key_info']['algorithm'] = pss(salt=salt)
+    return x509.Certificate.load(certificate.dump(force=True))
+
+def token(certificate=plain, algorithm=None, salt=32, references=('signing_certificate',), imprint=None, wrong=False):
+    info = tsp.TSTInfo({'version': 'v1', 'policy': '1.2.3', 'serial_number': 1, 'gen_time': now.replace(microsecond=0),
+        'message_imprint': {'hash_algorithm': {'algorithm': 'sha256'}, 'hashed_message': imprint or hashlib.sha256(content).digest()}})
+    der = certificate.dump()
+    values = {
+        'signing_certificate': tsp.SigningCertificate({'certs': [{'cert_hash': hashlib.sha1(der + b'x' * wrong).digest()}]}),
+        'signing_certificate_v2': tsp.SigningCertificateV2({'certs': [{'cert_hash': hashlib.sha256(der + b'x' * wrong).digest()}]}),
+    }
+    attributes = cms.CMSAttributes([
+        cms.CMSAttribute({'type': 'content_type', 'values': ['tst_info']}),
+        cms.CMSAttribute({'type': 'message_digest', 'values': [hashlib.sha256(info.dump()).digest()]}),
+        *[cms.CMSAttribute({'type': item, 'values': [values[item]]}) for item in references],
+    ])
+    scheme = padding.PSS(padding.MGF1(hashes.SHA256()), salt) if algorithm else padding.PKCS1v15()
+    signature = key.sign(attributes.dump(), scheme, hashes.SHA256())
+    return cms.ContentInfo({'content_type': 'signed_data', 'content': cms.SignedData({
+        'version': 'v3', 'digest_algorithms': [{'algorithm': 'sha256'}],
+        'encap_content_info': {'content_type': 'tst_info', 'content': core.ParsableOctetString(info.dump())},
+        'certificates': [certificate],
+        'signer_infos': [{'version': 'v1',
+            'sid': {'issuer_and_serial_number': {'issuer': certificate.issuer, 'serial_number': 7}},
+            'digest_algorithm': {'algorithm': 'sha256'}, 'signed_attrs': attributes,
+            'signature_algorithm': algorithm or {'algorithm': 'rsassa_pkcs1v15'}, 'signature': signature}],
+    })}).dump()
+
+def check(**options):
+    try:
+        return v['verify_timestamp'](token(**options), content)['ok']
+    except v['VerificationError'] as error:
+        return error.code
+
+print(json.dumps({
+    'v1': check(), 'v2': check(references=('signing_certificate_v2',)),
+    'both': check(references=('signing_certificate', 'signing_certificate_v2')),
+    'none': check(references=()), 'wrong v1': check(wrong=True),
+    'wrong v2': check(wrong=True, references=('signing_certificate_v2',)),
+    'imprint': check(imprint=b'0' * 32),
+    'pss': check(algorithm=pss()), 'pss salt 20': check(algorithm=pss(salt=20), salt=20),
+    'pss wrong salt': check(algorithm=pss(salt=20)), 'pss hash': check(algorithm=pss(hash_name='sha512')),
+    'pss mask': check(algorithm=pss(mask='sha1')), 'pss trailer': check(algorithm=pss(trailer=2)),
+    'pss key': check(certificate=restricted(32), algorithm=pss()),
+    'pss key salt': check(certificate=restricted(48), algorithm=pss()),
+}))`;
+  assert.deepEqual(
+    JSON.parse(execFileSync('python3', ['-c', script], { cwd: PROJECT_ROOT, encoding: 'utf8' })),
+    {
+      v1: true,
+      v2: true,
+      both: true,
+      none: 'INVALID_SIGNED_ATTRIBUTES',
+      'wrong v1': 'SIGNING_CERTIFICATE_MISMATCH',
+      'wrong v2': 'SIGNING_CERTIFICATE_MISMATCH',
+      imprint: 'CONTENT_DIGEST_MISMATCH',
+      pss: true,
+      'pss salt 20': true,
+      'pss wrong salt': 'INVALID_CRYPTOGRAPHIC_SIGNATURE',
+      'pss hash': 'INVALID_PSS_PARAMETERS',
+      'pss mask': 'UNSUPPORTED_DIGEST_ALGORITHM',
+      'pss trailer': 'INVALID_PSS_PARAMETERS',
+      'pss key': true,
+      'pss key salt': 'INVALID_PSS_PARAMETERS',
+    },
+  );
 });
 
 test('the preparation refuses a document it cannot sign with a public code', async () => {

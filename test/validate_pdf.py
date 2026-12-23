@@ -5,7 +5,7 @@ from pathlib import Path
 
 from asn1crypto import pem, x509
 from pyhanko.pdf_utils.reader import PdfFileReader
-from pyhanko.sign.validation import validate_pdf_signature
+from pyhanko.sign.validation import validate_pdf_signature, validate_pdf_timestamp
 from pyhanko_certvalidator import ValidationContext
 
 
@@ -27,10 +27,9 @@ def main():
         reader = PdfFileReader(source)
         results = []
         for signature in reader.embedded_signatures:
-            status = validate_pdf_signature(
-                signature,
-                signer_validation_context=context,
-            )
+            timestamp = signature.sig_object.get('/SubFilter') == '/ETSI.RFC3161'
+            validate = validate_pdf_timestamp if timestamp else validate_pdf_signature
+            status = validate(signature, context)
             results.append(
                 {
                     'fieldName': signature.field_name,
@@ -38,7 +37,11 @@ def main():
                     'intact': bool(status.intact),
                     'valid': bool(status.valid),
                     'trusted': bool(status.trusted),
-                    'bottomLine': bool(status.bottom_line),
+                    'bottomLine': bool(
+                        status.intact and status.valid and status.trusted
+                        if timestamp
+                        else status.bottom_line
+                    ),
                     'coverage': status.coverage.name,
                     'modificationLevel': status.modification_level.name
                     if status.modification_level is not None

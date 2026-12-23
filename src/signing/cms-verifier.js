@@ -65,26 +65,23 @@ function inspectCertificate(certificateDer, { signal = null } = {}) {
   });
 }
 
-async function verifyCmsSignature({
-  cmsDer,
-  content,
-  expectedCertificateSha256 = null,
-  signal = null,
-}) {
+async function verifyDetached(command, cmsDer, content, extraArgs, signal) {
   return withPrivateTempDir(async (tempDir) => {
     const cmsPath = path.join(tempDir, 'signature.der');
     const contentPath = path.join(tempDir, 'content.bin');
     await Promise.all([writePrivateFile(cmsPath, cmsDer), writePrivateFile(contentPath, content)]);
-    return runVerifier(
-      [
-        'verify',
-        cmsPath,
-        contentPath,
-        ...(expectedCertificateSha256 ? [expectedCertificateSha256] : []),
-      ],
-      { cwd: tempDir, signal },
-    );
+    return runVerifier([command, cmsPath, contentPath, ...extraArgs], { cwd: tempDir, signal });
   });
+}
+
+function verifyCmsSignature({ cmsDer, content, expectedCertificateSha256 = null, signal = null }) {
+  const extraArgs = expectedCertificateSha256 ? [expectedCertificateSha256] : [];
+  return verifyDetached('verify', cmsDer, content, extraArgs, signal);
+}
+
+// A document timestamp (RFC 3161 token) signs the digest of the content.
+function verifyDocumentTimestamp({ cmsDer, content, signal = null }) {
+  return verifyDetached('verify-timestamp', cmsDer, content, [], signal);
 }
 
 function readDerLength(payload) {
@@ -112,13 +109,14 @@ function readDerLength(payload) {
   return total;
 }
 
-// `byteRanges` are the /ByteRange arrays of the document's signature
-// dictionaries. They come from its structure (document-facts.js), not from a
-// text search: the same text may stand elsewhere in the file.
-function extractEmbeddedSignatures(pdf, byteRanges) {
+// `embedded` lists the document's signature dictionaries: the /ByteRange and
+// whether it is a document timestamp. They come from its structure
+// (document-facts.js), not from a text search: the same text may stand
+// elsewhere in the file.
+function extractEmbeddedSignatures(pdf, embedded) {
   const signatures = [];
 
-  for (const byteRange of byteRanges) {
+  for (const { byteRange, timestamp } of embedded) {
     if (!byteRange) throw new CmsVerificationError('INVALID_PDF_BYTE_RANGE');
     const [start, firstLength, secondStart, secondLength] = byteRange;
     const contentsEnd = secondStart - 1;
@@ -147,7 +145,7 @@ function extractEmbeddedSignatures(pdf, byteRanges) {
       throw new CmsVerificationError('INVALID_PDF_CMS_PADDING');
     }
     signatures.push({
-      byteRange,
+      timestamp,
       cmsDer: paddedCms.subarray(0, cmsLength),
       content: Buffer.concat([
         pdf.subarray(0, firstLength),
@@ -158,26 +156,27 @@ function extractEmbeddedSignatures(pdf, byteRanges) {
   return signatures;
 }
 
-// The certificate is expected of the last of `byteRanges`, the new signature.
+// The certificate is expected of the last of `embedded`, the new signature.
 async function verifyEveryEmbeddedSignature(
   pdf,
-  { byteRanges, expectedLastCertificateSha256 = null, signal = null },
+  { embedded, expectedLastCertificateSha256 = null, signal = null },
 ) {
-  const signatures = extractEmbeddedSignatures(pdf, byteRanges);
+  const signatures = extractEmbeddedSignatures(pdf, embedded);
   if (signatures.length === 0) {
     throw new CmsVerificationError('PDF_SIGNATURE_NOT_FOUND');
   }
   const results = [];
-  for (const [index, signature] of signatures.entries()) {
-    results.push(
-      await verifyCmsSignature({
-        cmsDer: signature.cmsDer,
-        content: signature.content,
-        expectedCertificateSha256:
-          index === signatures.length - 1 ? expectedLastCertificateSha256 : null,
-        signal,
-      }),
-    );
+  for (const [index, { cmsDer, content, timestamp }] of signatures.entries()) {
+    const result = timestamp
+      ? await verifyDocumentTimestamp({ cmsDer, content, signal })
+      : await verifyCmsSignature({
+          cmsDer,
+          content,
+          expectedCertificateSha256:
+            index === signatures.length - 1 ? expectedLastCertificateSha256 : null,
+          signal,
+        });
+    results.push({ ...result, timestamp });
   }
   return results;
 }

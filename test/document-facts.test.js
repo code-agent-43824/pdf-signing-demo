@@ -100,7 +100,7 @@ test('document facts follow field trees, inherited types and widgets found by /P
       { width: 595, height: 842 },
       { width: 420, height: 600 },
     ],
-    signatureCount: 1,
+    signatureCount: 0,
     signatureFields: [{ page: 2, x: 180, y: 10, width: 120, height: 60 }],
   });
   assert.deepEqual(describeExistingSignatures(reloaded), {

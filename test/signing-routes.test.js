@@ -9,7 +9,7 @@ test('signing verification response preserves independent status semantics', () 
       digestAlgorithm: 'sha256',
       signatureAlgorithm: 'rsa',
     },
-    [{ ok: true }, { ok: true }],
+    [{ ok: true, timestamp: true }, { ok: true }, { ok: true }],
   );
 
   assert.equal(result.schemaVersion, 1);

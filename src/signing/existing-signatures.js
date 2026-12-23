@@ -42,24 +42,15 @@ async function assertExistingSignatures(pdf, { signatures, changesForbidden }, {
   if (signatures.length > MAX_EXISTING_SIGNATURES) {
     throw new HttpError(400, 'SIGNATURE_LIMIT', 'В документе слишком много подписей.');
   }
-  if (signatures.some(({ timestamp }) => timestamp)) {
-    throw refuse(
-      'В документе есть штамп времени (DocTimeStamp). Сервис пока не умеет его проверять и не принимает такие документы.',
-      'DOCUMENT_TIMESTAMP',
-    );
-  }
   if (signatures.length === 0) return;
   try {
-    await verifyEveryEmbeddedSignature(pdf, {
-      byteRanges: signatures.map(({ byteRange }) => byteRange),
-      signal,
-    });
+    await verifyEveryEmbeddedSignature(pdf, { embedded: signatures, signal });
   } catch (error) {
     if (!(error instanceof CmsVerificationError)) throw error;
     throw refuse(
       BROKEN_SIGNATURE_CODES.has(error.code)
-        ? 'В документе уже есть подпись, и она не проходит проверку целостности: документ изменён после подписания или подпись повреждена.'
-        : 'В документе уже есть подпись в формате, который сервис не умеет проверять, поэтому он не может добавить свою.',
+        ? 'В документе уже есть подпись или штамп времени, и проверка целостности не пройдена: документ изменён после подписания или подпись повреждена.'
+        : 'В документе уже есть подпись или штамп времени в формате, который сервис не умеет проверять, поэтому он не может добавить свою подпись.',
       error.code,
     );
   }

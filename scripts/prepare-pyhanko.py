@@ -740,6 +740,11 @@ def ensure_page_contents(writer, page_ix):
         writer.mark_update(page_ref)
 
 
+def is_timestamp(signature):
+    """Tell a document timestamp (the value of a filled signature field) from a signature."""
+    return lookup(signature.get_object(), '/SubFilter') == '/ETSI.RFC3161'
+
+
 def free_field_name(writer, signature_index):
     """Return a name no form field uses: pyHanko would sign an existing field."""
     form = lookup(writer.root, '/AcroForm', {})
@@ -788,7 +793,9 @@ def prepare():
 
     with input_path.open('rb') as inf:
         writer = IncrementalPdfFileWriter(inf)
-        existing_count = sum(1 for _ in enumerate_sig_fields(writer, filled_status=True))
+        filled = [value for _, value, _ in enumerate_sig_fields(writer, filled_status=True)]
+        # A document timestamp fills a field too, but is nobody's signature.
+        existing_count = sum(1 for value in filled if not is_timestamp(value))
         signature_index = existing_count + 1
         max_signatures = int(config.get('limits', {}).get('maxSignatures', 4))
         if existing_count >= max_signatures:
@@ -797,7 +804,7 @@ def prepare():
         placement_plan = build_placement_plan(config, writer, signature_index)
         # The stamps on the other pages change page content, which is not allowed
         # after a signature: it would invalidate every earlier one.
-        if existing_count == 0:
+        if not filled:
             apply_extra_stamps(writer, config, metadata, placement_plan)
 
         field_name = free_field_name(writer, signature_index)
