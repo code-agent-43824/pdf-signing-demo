@@ -348,10 +348,15 @@ async function main() {
         },
       },
     });
-  const { sessionId, capabilities } = await start().catch((error) => {
-    console.log(`second start: ${error.message}`);
-    return start();
-  });
+  let started;
+  for (let attempt = 1; !started; attempt += 1) {
+    started = await start().catch(async (error) => {
+      if (attempt === 5) throw error;
+      console.log(`start ${attempt}: ${error.message}`);
+      await delay(10_000);
+    });
+  }
+  const { sessionId, capabilities } = started;
   const session = `/session/${sessionId}`;
   const run = (script, ...args) => webdriver('POST', `${session}/execute/sync`, { script, args });
   try {
