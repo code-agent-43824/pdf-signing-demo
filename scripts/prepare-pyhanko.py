@@ -738,7 +738,10 @@ def main():
             raise ValueError(f'Maximum supported signatures exceeded ({max_signatures}).')
 
         placement_plan = build_placement_plan(config, writer, signature_index)
-        apply_extra_stamps(writer, config, metadata, placement_plan)
+        # The stamps on the other pages change page content, which is not allowed
+        # after a signature: it would invalidate every earlier one.
+        if next(enumerate_sig_fields(writer, filled_status=True), None) is None:
+            apply_extra_stamps(writer, config, metadata, placement_plan)
 
         field_name = f'Signature{signature_index}'
         x, y = placement_plan['positions'][placement_plan['widget_page_ix']]

@@ -233,8 +233,8 @@ test('structural corpus variants can be prepared without rewriting their prefix'
   }
 });
 
-test('one through four incremental signatures preserve and validate every signature', async () => {
-  let currentPdf = fs.readFileSync(SIMPLE_PDF);
+async function signFourTimes(sourcePath, label) {
+  let currentPdf = fs.readFileSync(sourcePath);
 
   for (let signatureIndex = 1; signatureIndex <= 4; signatureIndex += 1) {
     const previousPdf = currentPdf;
@@ -272,10 +272,10 @@ test('one through four incremental signatures preserve and validate every signat
     });
     assert.equal(currentPdf.length, prepared.preparedPdf.length);
 
-    const signedPdfPath = path.join(tempDir, `signed-${signatureIndex}.pdf`);
+    const signedPdfPath = path.join(tempDir, `${label}-${signatureIndex}.pdf`);
     fs.writeFileSync(signedPdfPath, currentPdf);
 
-    const opensslResults = validateEveryCmsWithOpenSsl(currentPdf, `signed-${signatureIndex}`);
+    const opensslResults = validateEveryCmsWithOpenSsl(currentPdf, `${label}-${signatureIndex}`);
     assert.equal(opensslResults.length, signatureIndex);
     assert.equal((await verifyEveryEmbeddedSignature(currentPdf)).length, signatureIndex);
 
@@ -290,6 +290,17 @@ test('one through four incremental signatures preserve and validate every signat
       assert.equal(status.bottomLine, true);
     }
   }
+}
+
+test('one through four incremental signatures preserve and validate every signature', async () => {
+  await signFourTimes(SIMPLE_PDF, 'signed');
+});
+
+// The default config stamps every page. After the first signature that would
+// change signed page content: the digests stay right, but a validator that
+// checks later changes rejects the earlier signatures.
+test('repeated signatures of a multipage PDF keep the earlier ones valid', async () => {
+  await signFourTimes(path.join(FIXTURE_ROOT, 'pdf', 'multipage.pdf'), 'multipage');
 });
 
 test('malformed PDF is rejected by the preparation pipeline', async () => {

@@ -40,6 +40,9 @@ def main():
                     'trusted': bool(status.trusted),
                     'bottomLine': bool(status.bottom_line),
                     'coverage': status.coverage.name,
+                    'modificationLevel': status.modification_level.name
+                    if status.modification_level is not None
+                    else None,
                 }
             )
 
