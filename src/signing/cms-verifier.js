@@ -112,19 +112,21 @@ function readDerLength(payload) {
   return total;
 }
 
-function extractEmbeddedSignatures(pdf) {
-  const latin = pdf.toString('latin1');
-  const byteRangePattern = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
+// `byteRanges` are the /ByteRange arrays of the document's signature
+// dictionaries. They come from its structure (document-facts.js), not from a
+// text search: the same text may stand elsewhere in the file.
+function extractEmbeddedSignatures(pdf, byteRanges) {
   const signatures = [];
 
-  for (const match of latin.matchAll(byteRangePattern)) {
-    const byteRange = match.slice(1).map(Number);
+  for (const byteRange of byteRanges) {
+    if (!byteRange) throw new CmsVerificationError('INVALID_PDF_BYTE_RANGE');
     const [start, firstLength, secondStart, secondLength] = byteRange;
     const contentsEnd = secondStart - 1;
     const signedRevisionEnd = secondStart + secondLength;
     if (
       start !== 0
       || firstLength < 0
+      || secondLength < 0
       || secondStart <= firstLength
       || signedRevisionEnd > pdf.length
       || pdf[firstLength] !== 0x3c
@@ -156,11 +158,12 @@ function extractEmbeddedSignatures(pdf) {
   return signatures;
 }
 
+// The certificate is expected of the last of `byteRanges`, the new signature.
 async function verifyEveryEmbeddedSignature(
   pdf,
-  { expectedLastCertificateSha256 = null, signal = null } = {},
+  { byteRanges, expectedLastCertificateSha256 = null, signal = null },
 ) {
-  const signatures = extractEmbeddedSignatures(pdf);
+  const signatures = extractEmbeddedSignatures(pdf, byteRanges);
   if (signatures.length === 0) {
     throw new CmsVerificationError('PDF_SIGNATURE_NOT_FOUND');
   }
@@ -181,7 +184,6 @@ async function verifyEveryEmbeddedSignature(
 
 module.exports = {
   CmsVerificationError,
-  extractEmbeddedSignatures,
   inspectCertificate,
   verifyCmsSignature,
   verifyEveryEmbeddedSignature,

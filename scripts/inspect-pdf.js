@@ -5,7 +5,10 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const { HttpError, validatePdfBuffer } = require('../src/http/validation');
 const { PRLIMIT_PATH } = require('../src/runtime/process-runner');
-const { describePdfDocument } = require('../src/signing/document-facts');
+const {
+  describeExistingSignatures,
+  describePdfDocument,
+} = require('../src/signing/document-facts');
 
 // V8 reserves an amount of memory that differs between Node versions by
 // hundreds of megabytes, so no fixed limit fits them all. The process counts
@@ -27,7 +30,12 @@ async function main() {
   let result;
   try {
     const { pages, document } = await validatePdfBuffer(Buffer.concat(chunks));
-    result = { ok: true, pages, facts: describePdfDocument(document) };
+    result = {
+      ok: true,
+      pages,
+      facts: describePdfDocument(document),
+      existing: describeExistingSignatures(document),
+    };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     const { status, code, publicMessage, details } = error;

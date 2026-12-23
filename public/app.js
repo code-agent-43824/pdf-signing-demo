@@ -134,14 +134,33 @@ const apiClient = window.PdfSigningApi.createApiClient();
 const { describeSkippedCertificates, formatCertificateDate, renderCertificateOption } =
   window.PdfSigningCertificates;
 const placement = window.PdfSigningPlacement;
+// Reading the property itself throws when the browser forbids site data.
+function browserStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 const stampConfigStore = window.PdfSigningStampConfig.createStampConfigStore(
-  window.localStorage,
+  browserStorage(),
   STAMP_CONFIG_STORAGE_KEY,
 );
 const { clone: cloneConfig, ensureShape: ensureStampConfigShape } = stampConfigStore;
 const { scaleStampConfig } = window.PdfSigningStampConfig;
-const dialogManager = window.PdfSigningDialogs.createDialogManager(document);
+const modals = window.PdfSigningDialogs.createModalStack(document, {
+  // The button that opened the window may be disabled or gone by now.
+  restoreFocus: () => {
+    for (const id of ['signButton', 'replaceFileButton', 'dropZone']) {
+      byId(id).focus();
+      if (document.activeElement === byId(id)) return;
+    }
+  },
+});
+const dialogManager = window.PdfSigningDialogs.createDialogManager(document, modals);
 const previewUi = window.PdfSigningPreview.createPreviewUi(document, {
+  modals,
   onExpired: handleResultExpired,
   onDownloadError: () =>
     showError('Не удалось скачать файл', 'Не удалось скачать подписанный файл. Повторите попытку.'),
@@ -169,6 +188,12 @@ const placementController = placement.createPlacementController({
 const SIGN_BUTTON_LABEL = window.matchMedia?.('(hover: none)').matches
   ? 'Подписать'
   : 'Подписать и скачать';
+// The answers about the stamp config itself, not about the connection.
+const STAMP_CONFIG_ERROR_CODES = new Set([
+  'INVALID_STAMP_CONFIG',
+  'STAMP_TOO_LARGE',
+  'UNKNOWN_FONT',
+]);
 const SIGNING_PHASE_LABELS = {
   prepare: 'Готовим документ…',
   sign: 'Подписываем…',
@@ -235,11 +260,13 @@ function showError(title, message) {
   byId('errorTitle').textContent = title;
   byId('errorMessage').textContent = message;
   byId('errorDialog').classList.remove('hidden');
+  modals.open(byId('errorDialog'), closeError);
   byId('closeErrorButton').focus();
 }
 
 function closeError() {
   byId('errorDialog').classList.add('hidden');
+  modals.close(byId('errorDialog'));
 }
 
 function pushBusyOverlay(message = 'Выполняется криптографическая операция…') {
@@ -668,14 +695,17 @@ function renderStampOccupancy() {
     const isOccupied = occupied.has(input.dataset.stampPosition);
     option?.classList.toggle('is-occupied', isOccupied);
     const label = placement.presets[input.dataset.stampPosition]?.label || '';
-    option?.setAttribute('title', isOccupied ? `${label} — здесь уже есть подпись` : label);
+    option?.setAttribute(
+      'title',
+      isOccupied ? `${label} — здесь уже есть подпись или поле для неё` : label,
+    );
   });
   const hint = byId('stampPositionHint');
   if (occupied.size === 4) {
     hint.textContent =
-      'Все четыре места заняты подписями документа. Выберите место сами или задайте его в расширенных настройках.';
+      'Все четыре места заняты подписями документа или полями для них. Выберите место сами или задайте его в расширенных настройках.';
   } else if (occupied.size) {
-    hint.textContent = 'Штрихом отмечены места, где в документе уже есть подписи.';
+    hint.textContent = 'Штрихом отмечены места, где в документе уже есть подписи или поля для них.';
   } else if (!state.selectedStampPosition) {
     hint.textContent = 'Место штампа задано в расширенных настройках.';
   } else {
@@ -1093,6 +1123,8 @@ async function runPreview() {
     showDocumentView();
   } catch (error) {
     if (controller.signal.aborted || error?.name === 'AbortError') return;
+    // An error the user has not read yet, a failed signing above all, stays.
+    if (!byId('errorDialog').classList.contains('hidden')) return;
     showError('Не удалось обновить превью', describeCryptoError(error));
   } finally {
     if (previewController === controller) {
@@ -1166,6 +1198,26 @@ function migrateLegacyStampFontReferences() {
 
   if (changed && saved) {
     stampConfigStore.save(state.stampConfig);
+  }
+}
+
+// Settings saved earlier may no longer fit the server's schema: every
+// preview and signature would fail. They stay in the browser until the user
+// saves or resets them, but are not used.
+async function checkSavedStampConfig() {
+  if (!stampConfigStore.has()) return;
+  try {
+    await apiClient.checkStampConfig(state.stampConfig);
+  } catch (error) {
+    if (!STAMP_CONFIG_ERROR_CODES.has(error.code)) return;
+    state.stampConfig = ensureStampConfigShape(state.defaultStampConfig);
+    state.selectedStampPosition = getStampPlacementPresetKey(state.stampConfig, {
+      preferSelected: false,
+    });
+    showError(
+      'Настройки штампа не применены',
+      `${error.message} Используются стандартные настройки. Откройте настройки штампа и сохраните их заново.`,
+    );
   }
 }
 
@@ -1314,11 +1366,11 @@ function renderSignatureOverrides(root, config) {
           </label>
           <label class="field">
             <span>Offset X</span>
-            <input data-override-offset-x="${signatureIndex}" type="number" min="-2000" max="2000" step="1" value="${offsetX}" ${enabled ? '' : 'disabled'} />
+            <input data-override-offset-x="${signatureIndex}" type="number" required min="-20000" max="20000" step="1" value="${offsetX}" ${enabled ? '' : 'disabled'} />
           </label>
           <label class="field">
             <span>Offset Y</span>
-            <input data-override-offset-y="${signatureIndex}" type="number" min="-2000" max="2000" step="1" value="${offsetY}" ${enabled ? '' : 'disabled'} />
+            <input data-override-offset-y="${signatureIndex}" type="number" required min="-20000" max="20000" step="1" value="${offsetY}" ${enabled ? '' : 'disabled'} />
           </label>
         </div>
       </div>
@@ -1354,7 +1406,7 @@ function renderStampRows(root, rows) {
         </label>
         <label class="field">
           <span>Max lines</span>
-          <input type="number" min="1" max="20" step="1" data-field="maxLines" value="${Number(row.maxLines || 2)}" />
+          <input type="number" required min="1" max="20" step="1" data-field="maxLines" value="${Number(row.maxLines || 2)}" />
         </label>
         <label class="field">
           <span>Цвет строки</span>
@@ -1421,59 +1473,54 @@ function updateStampPreview(root, config) {
   const fonts = appearance.fonts || {};
   const width = Number(appearance.width || 128);
   const height = Number(appearance.height || 108);
+  const imageScale = Number(appearance.imageScale || 4);
   const pageRect = previewPage.getBoundingClientRect();
   const pageWidth = pageRect.width || 420;
   const pageHeight = pageRect.height || 594;
   const scale = Math.min((pageWidth * 0.72) / width, (pageHeight * 0.42) / height, 2.2);
-  const stampWidth = Math.max(120, Math.round(width * scale));
-  const stampHeight = Math.max(72, Math.round(height * scale));
+  // The worker (layout_stamp_text, scripts/prepare-pyhanko.py) lays the text
+  // out in pixels of the image, `imageScale` per point. The same steps here,
+  // so the preview has the real proportions; only line breaks may differ.
+  const px = (value) => `${((Number(value) || 0) * scale) / imageScale}px`;
+  const lineHeight = Number(layout.valueLineHeight) || 0;
 
-  previewCard.style.width = `${stampWidth}px`;
-  previewCard.style.minHeight = `${stampHeight}px`;
+  previewCard.style.width = `${width * scale}px`;
+  previewCard.style.minHeight = `${height * scale}px`;
   previewCard.style.background = normalizeColor(appearance.backgroundColor, '#F5F8FF');
   previewCard.style.color = normalizeColor(appearance.textColor, '#1A2842');
-  previewCard.style.border = `${Math.max(0, Math.round(Number(appearance.borderWidth || 0) * scale * 0.7))}px solid ${normalizeColor(appearance.borderColor, '#3F68B8')}`;
-  previewCard.style.borderRadius = `${Math.round(Number(appearance.borderRadius || 0) * scale * 0.7)}px`;
+  previewCard.style.boxShadow = `inset 0 0 0 ${px(appearance.borderWidth)} ${normalizeColor(appearance.borderColor, '#3F68B8')}`;
+  previewCard.style.borderRadius = px(appearance.borderRadius);
 
-  const leftPadding = Math.max(10, Math.round(Number(layout.contentLeft || 12) * scale * 0.62));
-  const rightPadding = Math.max(10, Math.round(Number(layout.contentRight || 12) * scale * 0.62));
-  const topPadding = Math.max(10, Math.round(Number(layout.startY || 10) * scale * 0.62));
-  const titleSize = clamp(Math.round(Number(fonts.title?.size || 30) * scale * 0.52), 10, 34);
-  const labelSize = clamp(Math.round(Number(fonts.label?.size || 27) * scale * 0.48), 9, 24);
-  const valueSize = clamp(Math.round(Number(fonts.value?.size || 27) * scale * 0.48), 9, 24);
-  const titleGap = Math.max(8, Math.round(Number(layout.afterTitleGap || 16) * scale * 0.4));
-  const rowLabelGap = Math.max(5, Math.round(Number(layout.rowLabelGap || 12) * scale * 0.34));
-  const rowExtraGap = Math.max(5, Math.round(Number(layout.rowExtraGap || 8) * scale * 0.34));
-  const separatorHeight = Math.max(1, Math.round(Number(separator.width || 1) * scale * 0.6));
-  const separatorMarginLeft = Math.max(0, Math.round(Number(separator.left || 0) * scale * 0.6));
-  const separatorMarginRight = Math.max(0, Math.round(Number(separator.right || 0) * scale * 0.6));
-
+  const fontStyle = (role, fallback) =>
+    `font-size:${px(fonts[role]?.size)}; font-family:${escapeHtml(fontPreviewFamily(fonts[role]?.path, fallback))};`;
   const titleHtml = (draft.content.title || [])
-    .map((line) => escapeHtml(replacePreviewTokens(line)))
-    .join('<br>');
-
+    .map(
+      (line) =>
+        `<div class="preview-stamp-line" style="height:${px(layout.titleLineHeight)};">${escapeHtml(replacePreviewTokens(line))}</div>`,
+    )
+    .join('');
   const rowsHtml = (draft.content.rows || [])
     .map((row) => {
       const label = escapeHtml(replacePreviewTokens(row.label));
       const value = escapeHtml(replacePreviewTokens(row.value));
-      const valueColor = row.color ? ` color:${normalizeColor(row.color, '#1A2842')};` : '';
+      const color = row.color ? ` color:${normalizeColor(row.color, '#1A2842')};` : '';
+      // A labelled row counts the last value line into its extra gap.
+      const gap = Number(layout.rowExtraGap || 0) - (label ? lineHeight : 0);
       const labelHtml = label
-        ? `<div class="preview-stamp-label" style="font-size:${labelSize}px; font-family:${fontPreviewFamily(fonts.label?.path, 'Georgia, serif')};">${label}</div>`
+        ? `<div class="preview-stamp-line" style="height:${px(layout.rowLabelGap)}; ${fontStyle('label', 'Georgia, serif')}">${label}:</div>`
         : '';
-      return `
-      <div class="preview-stamp-row" style="margin-top:${label ? rowLabelGap : 0}px; margin-bottom:${rowExtraGap}px;">
-        ${labelHtml}
-        <div class="preview-stamp-value" style="font-size:${valueSize}px; font-family:${fontPreviewFamily(fonts.value?.path, 'Inter, Arial, sans-serif')};${valueColor}">${value}</div>
-      </div>
-    `;
+      return `${labelHtml}<div class="preview-stamp-value" style="line-height:${px(lineHeight)}; max-height:${px(lineHeight * Number(row.maxLines || 2))}; margin-bottom:${px(gap)}; ${fontStyle('value', 'Inter, Arial, sans-serif')}${color}">${value}</div>`;
     })
     .join('');
+  const separatorHtml = separator.enabled
+    ? `<div class="preview-stamp-separator" style="top:${px(separator.y)}; left:${px(separator.left)}; right:${px(separator.right)}; height:${px(separator.width)}; background:${normalizeColor(separator.color, '#6E87BC')};"></div>`
+    : '';
 
   previewCard.innerHTML = `
-    <div class="preview-stamp-inner" style="padding:${topPadding}px ${rightPadding}px ${topPadding}px ${leftPadding}px;">
-      <div class="preview-stamp-title" style="font-size:${titleSize}px; font-family:${fontPreviewFamily(fonts.title?.path, 'Georgia, serif')};">${titleHtml || 'Документ подписан<br>электронной подписью'}</div>
-      ${separator.enabled ? `<div class="preview-stamp-separator" style="height:${separatorHeight}px; background:${normalizeColor(separator.color, '#6E87BC')}; margin:${titleGap}px ${separatorMarginRight}px 0 ${separatorMarginLeft}px; width:calc(100% - ${separatorMarginLeft + separatorMarginRight}px);"></div>` : ''}
-      <div class="preview-stamp-rows" style="margin-top:${separator.enabled ? Math.max(8, Math.round(titleGap * 0.72)) : titleGap}px;">${rowsHtml}</div>
+    ${separatorHtml}
+    <div style="padding:${px(layout.startY)} ${px(layout.contentRight)} ${px(layout.startY)} ${px(layout.contentLeft)};">
+      <div style="margin-bottom:${px(layout.afterTitleGap)}; ${fontStyle('title', 'Georgia, serif')}">${titleHtml}</div>
+      ${rowsHtml}
     </div>
   `;
 
@@ -1877,6 +1924,17 @@ function wireStampSettingsForm(root) {
     .addEventListener('input', () => setStampSettingsError(root));
 }
 
+// The first field of the form the browser finds wrong, in words; an empty
+// string when all are right. The server has the final say (checkStampConfig).
+function describeInvalidStampField(root) {
+  const field = root.querySelector('#stampVisualPanel input:invalid');
+  if (!field) return '';
+  field.focus();
+  const label = field.closest('.field')?.querySelector('span')?.textContent.trim() || field.id;
+  const step = Number(field.step) > 1 ? `, кратное ${field.step}` : ', целое';
+  return `Поле «${label}»: нужно число от ${field.min} до ${field.max}${step}.`;
+}
+
 function openStampSettingsDialog() {
   return new Promise((resolve, reject) => {
     const fragment = document.getElementById('stampSettingsDialogTemplate').content.cloneNode(true);
@@ -1888,6 +1946,8 @@ function openStampSettingsDialog() {
     const root = backdrop;
 
     state.stampConfig = ensureStampConfigShape(state.stampConfig);
+    // The form writes its drafts to the state; «Отмена» returns to this.
+    let accepted = cloneConfig(state.stampConfig);
     configStatus.textContent = stampConfigStore.has()
       ? 'Есть персональные настройки в браузере'
       : 'Используются серверные настройки по умолчанию';
@@ -1896,23 +1956,22 @@ function openStampSettingsDialog() {
       `${JSON.stringify(state.stampConfig, null, 2)}\n`;
     wireStampSettingsForm(root);
 
-    const close = () => backdrop.remove();
-
-    cancel.addEventListener('click', () => {
+    const close = () => {
+      backdrop.remove();
+      modals.close(backdrop);
+    };
+    const dismiss = () => {
+      state.stampConfig = accepted;
       close();
       reject(Object.assign(new Error('Настройка штампа отменена.'), { code: 'USER_CANCELLED' }));
-    });
+    };
 
-    backdrop.addEventListener('click', (event) => {
-      if (event.target === backdrop) {
-        close();
-        reject(Object.assign(new Error('Настройка штампа отменена.'), { code: 'USER_CANCELLED' }));
-      }
-    });
+    cancel.addEventListener('click', dismiss);
 
     reset.addEventListener('click', () => {
       stampConfigStore.clear();
       state.stampConfig = ensureStampConfigShape(state.defaultStampConfig);
+      accepted = cloneConfig(state.stampConfig);
       state.selectedStampPosition = getStampPlacementPresetKey(state.stampConfig, {
         preferSelected: false,
       });
@@ -1927,31 +1986,51 @@ function openStampSettingsDialog() {
     });
 
     save.addEventListener('click', async () => {
-      save.disabled = true;
+      const isJsonVisible = !root.querySelector('#stampJsonPanel').classList.contains('hidden');
+      let config;
       try {
-        const isJsonVisible = !root.querySelector('#stampJsonPanel').classList.contains('hidden');
-        const parsed = isJsonVisible
+        config = isJsonVisible
           ? ensureStampConfigShape(JSON.parse(root.querySelector('#stampConfigEditor').value))
           : readVisualForm(root);
-        stampConfigStore.save(parsed);
-        state.stampConfig = parsed;
-        state.selectedStampPosition = getStampPlacementPresetKey(state.stampConfig, {
-          preferSelected: false,
-        });
-        updateStampPlacementUi();
-        setStampSettingsError(root);
-        close();
-        resolve();
       } catch {
+        setStampSettingsError(root, 'Не удалось прочитать JSON. Проверьте синтаксис.');
+        return;
+      }
+      const invalidField = isJsonVisible ? '' : describeInvalidStampField(root);
+      if (invalidField) {
+        setStampSettingsError(root, invalidField);
+        return;
+      }
+      save.disabled = true;
+      try {
+        await apiClient.checkStampConfig(config);
+      } catch (error) {
+        setStampSettingsError(root, error.message);
+        return;
+      } finally {
         save.disabled = false;
-        setStampSettingsError(
-          root,
-          'Не удалось сохранить настройки. Проверьте JSON и значения полей.',
+      }
+      if (!backdrop.isConnected) return;
+      state.stampConfig = config;
+      state.selectedStampPosition = getStampPlacementPresetKey(state.stampConfig, {
+        preferSelected: false,
+      });
+      updateStampPlacementUi();
+      close();
+      try {
+        stampConfigStore.save(config);
+      } catch {
+        showError(
+          'Настройки не сохранены',
+          'Браузер не разрешил сайту сохранить настройки. Они действуют, пока открыта эта страница.',
         );
       }
+      resolve();
     });
 
     document.body.appendChild(backdrop);
+    modals.open(backdrop, dismiss);
+    updateStampPreview(root, state.stampConfig);
     root.querySelector('#appearanceWidth').focus();
   });
 }
@@ -2215,6 +2294,7 @@ async function boot() {
 
   await Promise.all([fetchStampConfig(), fetchAvailableFonts()]);
   migrateLegacyStampFontReferences();
+  await checkSavedStampConfig();
   previewUi.showEmpty();
   updatePrimaryActionState();
   await initActiveCryptoStack({ force: true });
@@ -2332,6 +2412,8 @@ byId('signButton').addEventListener('click', async () => {
     }
   } finally {
     updatePrimaryActionState();
+    // The button was disabled while signing and could not keep the focus.
+    if (document.activeElement === document.body) byId('signButton').focus();
     if (!state.signed) schedulePreview({ immediate: true });
   }
 });
@@ -2348,18 +2430,7 @@ byId('resultDownloadButton').addEventListener('click', () => previewUi.download(
 byId('resultShareButton').addEventListener('click', () => previewUi.share());
 byId('shareResultButton').addEventListener('click', () => previewUi.share());
 byId('closeResultButton').addEventListener('click', () => previewUi.closeResult());
-byId('resultDialog').addEventListener('click', (event) => {
-  if (event.target === event.currentTarget) previewUi.closeResult();
-});
 byId('closeErrorButton').addEventListener('click', closeError);
-byId('errorDialog').addEventListener('click', (event) => {
-  if (event.target === event.currentTarget) closeError();
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  if (!byId('errorDialog').classList.contains('hidden')) closeError();
-  else if (!byId('resultDialog').classList.contains('hidden')) previewUi.closeResult();
-});
 
 byId('pluginRefreshButton').addEventListener('click', () => {
   void refreshActivePlugin();

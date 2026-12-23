@@ -13,6 +13,9 @@ const {
   verifyEveryEmbeddedSignature,
 } = require('../src/signing/cms-verifier');
 
+const { assertExistingSignatures } = require('../src/signing/existing-signatures');
+const { inspectPdf } = require('../src/signing/pdf-inspector');
+
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures');
 const SIMPLE_PDF = path.join(FIXTURE_ROOT, 'pdf', 'simple.pdf');
@@ -279,7 +282,10 @@ async function signRepeatedly(source, label, count = 4) {
 
     const opensslResults = validateEveryCmsWithOpenSsl(currentPdf, `${label}-${signatureIndex}`);
     assert.equal(opensslResults.length, signatureIndex);
-    assert.equal((await verifyEveryEmbeddedSignature(currentPdf)).length, signatureIndex);
+    const { existing } = await inspectPdf(currentPdf);
+    const byteRanges = existing.signatures.map((signature) => signature.byteRange);
+    assert.equal(byteRanges.length, signatureIndex);
+    await verifyEveryEmbeddedSignature(currentPdf, { byteRanges });
 
     const pyhankoResult = validatePdfWithPyHanko(signedPdfPath);
     assert.equal(pyhankoResult.ok, true);
@@ -358,7 +364,49 @@ test('a signature gets its own field whatever names the form already uses', asyn
   const empty = await buildPdf((document, [page]) =>
     addField(document, page, { FT: 'Sig', T: PDFString.of('Signature2') }),
   );
-  assert.deepEqual(await signRepeatedly(empty, 'empty-field', 1), ['Signature3']);
+  assert.deepEqual(await signRepeatedly(empty, 'empty-field', 2), ['Signature1', 'Signature3']);
+});
+
+test('existing signatures are checked before signing and refused with a reason', async () => {
+  const check = async (pdf) => {
+    const { existing } = await inspectPdf(pdf);
+    await assertExistingSignatures(pdf, existing);
+    return existing.signatures.length;
+  };
+  const refusedWith = (code, reason = null) => ({ name: 'HttpError', status: 400, code, reason });
+  const author = (variant) => {
+    const output = path.join(tempDir, `author-${variant}.pdf`);
+    execFileSync('python3', [
+      path.join(PROJECT_ROOT, 'test', 'sign_existing.py'),
+      variant,
+      SIMPLE_PDF,
+      certPath,
+      keyPath,
+      output,
+    ]);
+    return fs.readFileSync(output);
+  };
+
+  // The text of a byte range is not a signature.
+  const text = await buildPdf((document) => document.setTitle('/ByteRange [0 1 2 3]'));
+  assert.equal(await check(text), 0);
+  await signRepeatedly(text, 'byte-range-text', 1);
+
+  const signed = fs.readFileSync(path.join(tempDir, 'signed-2.pdf'));
+  assert.equal(await check(signed), 2);
+  const tampered = Buffer.from(signed);
+  tampered[tampered.indexOf('%PDF-') + 7] ^= 1;
+  await assert.rejects(
+    check(tampered),
+    refusedWith('EXISTING_SIGNATURE_REFUSED', 'CONTENT_DIGEST_MISMATCH'),
+  );
+
+  await assert.rejects(
+    check(author('sha1')),
+    refusedWith('EXISTING_SIGNATURE_REFUSED', 'UNSUPPORTED_DIGEST_ALGORITHM'),
+  );
+  await assert.rejects(check(author('no-changes')), refusedWith('DOCUMENT_CHANGES_FORBIDDEN'));
+  assert.equal(await check(author('filling-allowed')), 1);
 });
 
 test('the preparation refuses a document it cannot sign with a public code', async () => {

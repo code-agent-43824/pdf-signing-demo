@@ -3,7 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { PDFDocument, PDFName, PDFNumber } = require('pdf-lib');
-const { describePdfDocument } = require('../src/signing/document-facts');
+const {
+  describeExistingSignatures,
+  describePdfDocument,
+} = require('../src/signing/document-facts');
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'pdf');
 
@@ -25,7 +28,7 @@ test('document facts report page sizes and visible signature widgets', async () 
   assert.deepEqual(describePdfDocument(await load('empty-signature-field.pdf')), {
     pageCount: 1,
     pageSizes: [{ width: 595, height: 842 }],
-    signatureCount: 1,
+    signatureCount: 0,
     signatureFields: [{ page: 1, x: 40, y: 40, width: 200, height: 80 }],
   });
 });
@@ -66,6 +69,12 @@ test('document facts follow field trees, inherited types and widgets found by /P
       Subtype: 'Widget',
       FT: 'Sig',
       T: 'invisible',
+      V: {
+        Type: 'DocTimeStamp',
+        SubFilter: 'ETSI.RFC3161',
+        ByteRange: [0, 10, 20, 30],
+        Reference: [{ TransformMethod: 'DocMDP', TransformParams: { P: 1 } }],
+      },
       Rect: [0, 0, 0, 0],
     }),
   );
@@ -91,7 +100,11 @@ test('document facts follow field trees, inherited types and widgets found by /P
       { width: 595, height: 842 },
       { width: 420, height: 600 },
     ],
-    signatureCount: 3,
+    signatureCount: 1,
     signatureFields: [{ page: 2, x: 180, y: 10, width: 120, height: 60 }],
+  });
+  assert.deepEqual(describeExistingSignatures(reloaded), {
+    changesForbidden: true,
+    signatures: [{ byteRange: [0, 10, 20, 30], timestamp: true }],
   });
 });

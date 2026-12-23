@@ -111,6 +111,8 @@
     return draft;
   }
 
+  // `storage` is null when the browser forbids the site to keep data: there
+  // are no saved settings then, and save() throws.
   function createStampConfigStore(storage, key) {
     function load() {
       try {
@@ -126,7 +128,7 @@
     }
 
     function clear() {
-      storage.removeItem(key);
+      storage?.removeItem(key);
     }
 
     function resolve(serverConfig) {

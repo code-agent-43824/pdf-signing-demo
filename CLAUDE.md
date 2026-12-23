@@ -91,8 +91,9 @@ One signature crosses the browser, four routes and the Python workers.
 
 0. Choosing a PDF uploads it → `POST /api/sign/document`: `inspectPdf`
    (`src/signing/pdf-inspector.js`) runs `validatePdfBuffer` and
-   `describePdfDocument` in a worker process (page sizes, visible signature
-   fields); the PDF waits in the `documents` store (`createSessionStore`,
+   `src/signing/document-facts.js` in a worker process (page sizes, visible
+   signature fields, existing signatures); `assertExistingSignatures` refuses
+   a document whose signatures the final check of `complete` would not pass; the PDF waits in the `documents` store (`createSessionStore`,
    `src/server.js`), which may evict it at any time: the page uploads it again
    on `DOCUMENT_NOT_FOUND` (`withStoredDocument` in `app.js`). Each
    stamp change asks `POST /api/sign/preview`: the same `createPreparedPdf` as
@@ -114,7 +115,9 @@ One signature crosses the browser, four routes and the Python workers.
 4. `complete`: `normalize-cms.py` (canonical DER, GOST parameter fix-up) →
    `verify-cms.py verify` (messageDigest over the ByteRange bytes,
    signed-attributes signature, `signingCertificateV2`, certificate match) →
-   `embedCmsSignature` → re-verification of **every** signature in the PDF →
+   `embedCmsSignature` → re-verification of **every** signature in the PDF
+   (their `/ByteRange` arrays come from the PDF structure at upload, never from
+   a text search) →
    `results.save` → session `completed`. `retryable` in the same route decides
    which failures keep the session open for a retry.
 
@@ -169,6 +172,14 @@ The response's `verification` object is built by `createVerificationResult`;
   procedure in `docs/VENDOR_ASSETS.md`). Vendor scripts in `public/vendor/` are
   pinned twice: `SHA256SUMS` and SHA-384 SRI in `CRYPTO_SCRIPTS` (`app.js`).
   Fonts and images come only from `self`.
+- Every window goes through one stack (`createModalStack`, `dialogs.js`): it
+  makes the rest of the page inert, handles Escape and clicks on the backdrop,
+  and returns the focus. A window that skips it is unreachable under another.
+- Personal stamp settings are checked by the server's own schema
+  (`POST /api/stamp-config/check`) before saving and on page load. The selects
+  of the form must list every value of the schema
+  (`test/stamp-configuration.test.js`): a missing one is saved as an empty
+  string.
 - The stamp controls and the advanced editor behind the gear button write the
   same stamp config, but the scale is not part of it: `effectiveStampConfig`
   (`app.js`) applies `scaleStampConfig` (`stamp-config.js`, bounded by the

@@ -132,6 +132,8 @@ function createApplication({
     createPublicRouter({
       formPdfName,
       formPdfPath,
+      // As often as a preview: the settings are checked before one.
+      stampCheckRateLimiter: previewRateLimiter,
       stampConfiguration,
     }),
   );
@@ -153,7 +155,21 @@ function createApplication({
       stampConfiguration,
     }),
   );
-  router.use(express.static(publicDir, { extensions: ['html'] }));
+  router.use('/api', (req, res) => {
+    sendSafeError(req, res, new HttpError(404, 'NOT_FOUND', 'Такого адреса API нет.'));
+  });
+  router.use(
+    express.static(publicDir, {
+      extensions: ['html'],
+      // The page's own files are public: the browser may keep them, but asks
+      // each time whether they have changed, so a release is seen at once.
+      setHeaders: (res) => {
+        res.set('Cache-Control', 'no-cache');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
+      },
+    }),
+  );
   app.use(basePath, router);
   app.use((error, req, res, _next) => {
     if (error?.type === 'entity.too.large') {

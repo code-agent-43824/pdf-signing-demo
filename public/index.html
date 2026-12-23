@@ -424,11 +424,11 @@
                     <div class="form-grid form-grid-compact">
                       <label class="field">
                         <span>Ширина, pt</span>
-                        <input id="appearanceWidth" type="number" min="80" max="1200" step="1" />
+                        <input id="appearanceWidth" type="number" required min="80" max="1200" step="1" />
                       </label>
                       <label class="field">
                         <span>Высота, pt</span>
-                        <input id="appearanceHeight" type="number" min="40" max="1200" step="1" />
+                        <input id="appearanceHeight" type="number" required min="40" max="1200" step="1" />
                       </label>
                       <label class="field">
                         <span>Масштаб</span>
@@ -484,15 +484,15 @@
                       </label>
                       <label class="field">
                         <span>Позиция Y</span>
-                        <input id="separatorY" type="number" min="0" max="1200" step="1" />
+                        <input id="separatorY" type="number" required min="0" max="1200" step="1" />
                       </label>
                       <label class="field">
                         <span>Отступ слева</span>
-                        <input id="separatorLeft" type="number" min="0" max="1200" step="1" />
+                        <input id="separatorLeft" type="number" required min="0" max="1200" step="1" />
                       </label>
                       <label class="field">
                         <span>Отступ справа</span>
-                        <input id="separatorRight" type="number" min="0" max="1200" step="1" />
+                        <input id="separatorRight" type="number" required min="0" max="1200" step="1" />
                       </label>
                       <label class="field">
                         <span>Толщина</span>
@@ -585,58 +585,67 @@
                         <select id="placementPagesMode">
                           <option value="single">single</option>
                           <option value="all">all</option>
+                          <option value="range">range</option>
+                          <option value="list">list</option>
                         </select>
                       </label>
                       <label class="field">
                         <span>Номер страницы</span>
-                        <input id="placementPage" type="number" min="1" max="9999" step="1" />
+                        <input id="placementPage" type="number" required min="1" max="200" step="1" />
                       </label>
                       <label class="field">
                         <span>Режим widgetPage</span>
                         <select id="placementWidgetPageMode">
                           <option value="first">first</option>
-                          <option value="same">same</option>
                           <option value="last">last</option>
                         </select>
                       </label>
                       <label class="field">
                         <span>Режим размещения</span>
                         <select id="placementMode">
+                          <option value="anchored">anchored</option>
                           <option value="grid">grid</option>
+                          <option value="absolute">absolute</option>
+                          <option value="fixed">fixed</option>
                         </select>
                       </label>
                       <label class="field">
                         <span>Якорь</span>
                         <select id="placementAnchor">
                           <option value="bottom-right">bottom-right</option>
+                          <option value="bottom-center">bottom-center</option>
                           <option value="bottom-left">bottom-left</option>
+                          <option value="middle-right">middle-right</option>
+                          <option value="center">center</option>
+                          <option value="middle-left">middle-left</option>
                           <option value="top-right">top-right</option>
+                          <option value="top-center">top-center</option>
                           <option value="top-left">top-left</option>
                         </select>
                       </label>
                       <label class="field">
                         <span>Offset X</span>
-                        <input id="placementOffsetX" type="number" min="-2000" max="2000" step="1" />
+                        <input id="placementOffsetX" type="number" required min="-20000" max="20000" step="1" />
                       </label>
                       <label class="field">
                         <span>Offset Y</span>
-                        <input id="placementOffsetY" type="number" min="-2000" max="2000" step="1" />
+                        <input id="placementOffsetY" type="number" required min="-20000" max="20000" step="1" />
                       </label>
                       <label class="field">
                         <span>Колонки</span>
-                        <input id="placementColumns" type="number" min="1" max="20" step="1" />
+                        <input id="placementColumns" type="number" required min="1" max="20" step="1" />
                       </label>
                       <label class="field">
                         <span>Шаг X</span>
-                        <input id="placementStepX" type="number" min="-2000" max="2000" step="1" />
+                        <input id="placementStepX" type="number" required min="-20000" max="20000" step="1" />
                       </label>
                       <label class="field">
                         <span>Шаг Y</span>
-                        <input id="placementStepY" type="number" min="-2000" max="2000" step="1" />
+                        <input id="placementStepY" type="number" required min="-20000" max="20000" step="1" />
                       </label>
                       <label class="field">
                         <span>Макс. подписей</span>
-                        <input id="limitsMaxSignatures" type="number" min="1" max="100" step="1" />
+                        <input id="limitsMaxSignatures" type="number" required min="1" max="20" step="1" />
                       </label>
                     </div>
                   </section>
@@ -654,15 +663,15 @@
                   <section class="settings-section">
                     <h4>Внутренние отступы и сетка</h4>
                     <div class="form-grid form-grid-compact">
-                      <label class="field"><span>contentLeft</span><input id="layoutContentLeft" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>contentRight</span><input id="layoutContentRight" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>startY</span><input id="layoutStartY" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>titleLineHeight</span><input id="layoutTitleLineHeight" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>afterTitleGap</span><input id="layoutAfterTitleGap" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>rowLabelGap</span><input id="layoutRowLabelGap" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>rowExtraGap</span><input id="layoutRowExtraGap" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>valueLineHeight</span><input id="layoutValueLineHeight" type="number" min="0" max="1200" step="1" /></label>
-                      <label class="field"><span>defaultMaxLines</span><input id="layoutDefaultMaxLines" type="number" min="1" max="20" step="1" /></label>
+                      <label class="field"><span>contentLeft</span><input id="layoutContentLeft" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>contentRight</span><input id="layoutContentRight" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>startY</span><input id="layoutStartY" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>titleLineHeight</span><input id="layoutTitleLineHeight" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>afterTitleGap</span><input id="layoutAfterTitleGap" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>rowLabelGap</span><input id="layoutRowLabelGap" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>rowExtraGap</span><input id="layoutRowExtraGap" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>valueLineHeight</span><input id="layoutValueLineHeight" type="number" required min="0" max="1200" step="1" /></label>
+                      <label class="field"><span>defaultMaxLines</span><input id="layoutDefaultMaxLines" type="number" required min="1" max="20" step="1" /></label>
                     </div>
                   </section>
 
@@ -697,7 +706,7 @@
                         </label>
                         <label class="field">
                           <span>Резерв байт под подпись</span>
-                          <input id="signatureBytesReserved" type="number" min="4096" max="262144" step="256" />
+                          <input id="signatureBytesReserved" type="number" required min="4096" max="262144" step="2" />
                         </label>
                         <label class="field">
                           <span>Subfilter</span>

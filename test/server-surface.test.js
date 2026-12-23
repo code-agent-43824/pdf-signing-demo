@@ -1,10 +1,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { after, before, test } = require('node:test');
+
+const { inspectPdf } = require('../src/signing/pdf-inspector');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const BASE_PATH = '/pdf-signing/';
@@ -228,6 +231,9 @@ function assertBrowserSecurityHeaders(response) {
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
   assert.match(response.headers.get('permissions-policy') || '', /camera=\(\)/);
   assert.match(response.headers.get('permissions-policy') || '', /usb=\(\)/);
+}
+
+function assertNotStored(response) {
   assert.equal(response.headers.get('cache-control'), 'no-store, private, max-age=0');
   assert.equal(response.headers.get('pragma'), 'no-cache');
   assert.equal(response.headers.get('expires'), '0');
@@ -257,6 +263,62 @@ test('browser security policy is enforcing on UI, API and health responses', asy
     assert.equal(response.status, 200);
     assertBrowserSecurityHeaders(response);
   }
+  const [page, script, ...service] = responses;
+  for (const response of service) assertNotStored(response);
+  // The page's own files may stay in the browser but are checked each time.
+  for (const response of [page, script]) {
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    assert.equal(response.headers.has('expires'), false);
+  }
+  // Node's fetch adds no-cache to such a request, which asks for a full answer.
+  const revalidated = await new Promise((resolve, reject) => {
+    http
+      .get(
+        new URL('app.js', baseUrl),
+        { headers: { 'if-none-match': script.headers.get('etag') } },
+        (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        },
+      )
+      .on('error', reject);
+  });
+  assert.equal(revalidated, 304);
+});
+
+test('an unknown API address answers with a JSON error', async () => {
+  const response = await fetch(new URL('api/unknown', baseUrl));
+  await assertSafeError(response, 404, 'NOT_FOUND');
+});
+
+test('a stamp config is checked before it is saved and the wrong value is named', async () => {
+  const { config } = await (await fetch(new URL('api/stamp-config', baseUrl))).json();
+  const check = (edit) => {
+    const stampConfig = structuredClone(config);
+    edit(stampConfig);
+    return postJson('api/stamp-config/check', { stampConfig });
+  };
+  assert.deepEqual(await (await check(() => {})).json(), { ok: true });
+
+  const wide = await check((draft) => {
+    draft.appearance.width = 2000;
+  });
+  assert.equal(
+    (await assertSafeError(wide, 400, 'INVALID_STAMP_CONFIG')).message,
+    'Недопустимое значение настройки «appearance.width» (нужно <= 1200).',
+  );
+  const extra = await check((draft) => {
+    draft['<b>'] = 1;
+  });
+  assert.equal(
+    (await assertSafeError(extra, 400, 'INVALID_STAMP_CONFIG')).message,
+    'Недопустимый набор настроек штампа.',
+  );
+  const font = await check((draft) => {
+    draft.appearance.fonts.title.path = 'font-0000000000000000';
+  });
+  await assertSafeError(font, 400, 'UNKNOWN_FONT');
+  await assertSafeError(await postJson('api/stamp-config/check', {}), 400, 'INVALID_STAMP_CONFIG');
 });
 
 test('stamp configuration is read-only and does not disclose server paths', async () => {
@@ -536,7 +598,7 @@ test('an uploaded document is checked at once and its facts returned', async () 
       documentId: null,
       pageCount: 1,
       pageSizes: [{ width: 595, height: 842 }],
-      signatureCount: 1,
+      signatureCount: 0,
       signatureFields: [{ page: 1, x: 40, y: 40, width: 200, height: 80 }],
     },
   );
@@ -590,16 +652,21 @@ test('a preview is the stamped PDF without a signature, placed where the user ch
   assert.equal(preview.subarray(0, source.length).equals(source), true, 'an incremental update');
   assert.match(preview.toString('latin1'), /\/ByteRange/);
 
-  // The stamp of the preview is a signature field the next upload reports.
-  const facts = await (
-    await postJson('api/sign/document', { pdfBase64: preview.toString('base64') })
-  ).json();
+  // The stamp of the preview is a signature field of the document.
+  const { facts } = await inspectPdf(preview);
   assert.equal(facts.signatureCount, 1);
   assert.equal(facts.signatureFields.length, 1);
   const [field] = facts.signatureFields;
   assert.deepEqual(
     { page: field.page, x: field.x, y: field.y, width: field.width },
     { page: 1, x: 163, y: 24, width: 128 },
+  );
+  // A preview saved from the viewer holds a signature that signs nothing.
+  await assertSafeError(
+    await postJson('api/sign/document', { pdfBase64: preview.toString('base64') }),
+    400,
+    'EXISTING_SIGNATURE_REFUSED',
+    'document',
   );
 
   await assertSafeError(

@@ -100,7 +100,7 @@ test('document upload reports progress through XMLHttpRequest with the same requ
 
   const lost = client.uploadDocument({}, { onProgress() {} });
   requests[2].listeners.error();
-  await assert.rejects(lost, /^Error: Не удалось загрузить PDF\.$/);
+  await assert.rejects(lost, (error) => error.code === 'NETWORK_ERROR');
 
   // Without onProgress the upload stays on fetch.
   const calls = [];
@@ -291,7 +291,7 @@ test('Rutoken PIN dialog preserves letters and takes only 6 to 32 characters', a
     body: { appendChild() {} },
   };
   window.requestAnimationFrame = (callback) => callback();
-  const dialogs = window.PdfSigningDialogs.createDialogManager(document, {});
+  const dialogs = window.PdfSigningDialogs.createDialogManager(document);
   const input = elements.get('#rutokenPinInput');
   const confirm = elements.get('#confirmRutokenPin');
 
@@ -2428,11 +2428,97 @@ test('certificate dialog returns the checked card and cancels without a choice',
   assert.equal(await chosen.result, 1);
 
   const escaped = open({ certificates, selectedIndex: 1, renderOption });
-  escaped.elements.get('.dialog-backdrop').listeners.keydown({
-    key: 'Escape',
+  escaped.elements.get('#cancelCertificatePicker').listeners.click();
+  await assert.rejects(escaped.result, (error) => error.code === 'USER_CANCELLED');
+
+  const entered = open({ certificates, selectedIndex: 1, renderOption });
+  entered.elements.get('#certificatePickerList').listeners.keydown({
+    key: 'Enter',
     preventDefault() {},
   });
-  await assert.rejects(escaped.result, (error) => error.code === 'USER_CANCELLED');
+  assert.equal(await entered.result, 1);
+});
+
+test('a window holds the focus, ignores the double click that opened it and gives the focus back', () => {
+  const { PdfSigningDialogs } = loadBrowserModule('dialogs.js');
+  const listeners = {};
+  const element = (id) => ({
+    id,
+    inert: false,
+    focus() {
+      document.activeElement = this;
+    },
+  });
+  const [main, first, second, busyOverlay] = ['', '', '', 'busyOverlay'].map(element);
+  const document = {
+    activeElement: null,
+    body: { children: [main, first, second, busyOverlay] },
+    addEventListener(name, callback) {
+      listeners[name] = callback;
+    },
+  };
+  let time = 1000;
+  let restored = 0;
+  const modals = PdfSigningDialogs.createModalStack(document, {
+    now: () => time,
+    restoreFocus: () => {
+      restored += 1;
+    },
+  });
+  const dismissed = [];
+  const opener = element('opener');
+  opener.focus();
+
+  modals.open(first, () => dismissed.push('first'));
+  assert.deepEqual([main.inert, first.inert, second.inert], [true, false, true]);
+  assert.equal(busyOverlay.inert, false);
+  listeners.click({ target: first });
+  assert.deepEqual(dismissed, [], 'the second click of a double click');
+  time += 1000;
+  listeners.click({ target: main });
+  assert.deepEqual(dismissed, [], 'a click inside the window');
+
+  modals.open(second, () => dismissed.push('second'));
+  assert.deepEqual([main.inert, first.inert, second.inert], [true, true, false]);
+  listeners.keydown({ key: 'Escape', preventDefault() {} });
+  assert.deepEqual(dismissed, ['second'], 'Escape closes only the top window');
+  modals.close(second);
+  assert.deepEqual([main.inert, first.inert], [true, false]);
+  listeners.click({ target: first });
+  assert.deepEqual(dismissed, ['second', 'first']);
+
+  document.activeElement = document.body;
+  modals.close(first);
+  assert.equal(main.inert, false);
+  assert.equal(document.activeElement, opener);
+  assert.equal(restored, 0);
+  modals.close(first);
+
+  // The opener is gone: the page chooses where the focus goes.
+  document.activeElement = document.body;
+  modals.open(first, () => {});
+  modals.close(first);
+  assert.equal(restored, 1);
+});
+
+test('without site data the stamp settings store reports nothing saved', () => {
+  const { PdfSigningStampConfig } = loadBrowserModule('stamp-config.js');
+  const store = PdfSigningStampConfig.createStampConfigStore(null, 'key');
+  assert.equal(store.has(), false);
+  store.clear();
+  assert.equal(store.resolve({ appearance: { width: 100 } }).appearance.width, 100);
+  assert.throws(() => store.save({}));
+});
+
+test('a lost connection is reported in Russian and a cancelled request stays cancelled', async () => {
+  const { PdfSigningApi } = loadBrowserModule('api-client.js');
+  const failing = (error) => PdfSigningApi.createApiClient(() => Promise.reject(error));
+  await assert.rejects(failing(new TypeError('Failed to fetch')).preview({}), {
+    code: 'NETWORK_ERROR',
+    message: 'Нет связи с сервером. Проверьте подключение к интернету и повторите.',
+  });
+  const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
+  await assert.rejects(failing(aborted).preview({}), aborted);
 });
 
 test('dialog manager offers the PIN, certificate and signing confirmation dialogs', () => {

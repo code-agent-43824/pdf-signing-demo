@@ -1,9 +1,15 @@
 const express = require('express');
 const fs = require('node:fs');
-const { HttpError, validateStampConfig } = require('../http/validation');
+const { HttpError, validateStampConfig, validateStampConfigBody } = require('../http/validation');
 const { sendSafeError } = require('../http/errors');
+const { createRateLimitMiddleware } = require('../http/rate-limit');
 
-function createPublicRouter({ formPdfName, formPdfPath, stampConfiguration }) {
+function createPublicRouter({
+  formPdfName,
+  formPdfPath,
+  stampCheckRateLimiter,
+  stampConfiguration,
+}) {
   const router = express.Router();
 
   router.get('/api/stamp-config', (req, res) => {
@@ -22,6 +28,28 @@ function createPublicRouter({ formPdfName, formPdfPath, stampConfiguration }) {
       sendSafeError(req, res, serverError);
     }
   });
+
+  // Checks a personal stamp config the way signing does, before the browser
+  // saves it, and names the first wrong value. Nothing is stored.
+  const stampCheckRateLimit = createRateLimitMiddleware({
+    limiter: stampCheckRateLimiter,
+    HttpError,
+    scope: 'stamp-config',
+  });
+  router.post(
+    '/api/stamp-config/check',
+    (req, res, next) =>
+      stampCheckRateLimit(req, res, (error) => (error ? sendSafeError(req, res, error) : next())),
+    (req, res) => {
+      try {
+        validateStampConfigBody(req.body);
+        stampConfiguration.toServer(req.body.stampConfig, stampConfiguration.createCatalog());
+        res.json({ ok: true });
+      } catch (error) {
+        sendSafeError(req, res, error);
+      }
+    },
+  );
 
   router.get('/api/fonts', (req, res) => {
     try {

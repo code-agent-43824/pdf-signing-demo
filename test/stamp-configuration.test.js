@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { afterEach, test } = require('node:test');
 
-const { HttpError } = require('../src/http/validation');
+const { HttpError, validateStampConfigBody } = require('../src/http/validation');
 const { createStampConfiguration } = require('../src/stamp/configuration');
 
 const temporaryDirectories = [];
@@ -392,4 +392,73 @@ test('stamp configuration reads only a JSON object', () => {
   assert.throws(() => service.parse('[]'), /must be a JSON object/);
   assert.throws(() => service.parse('null'), /must be a JSON object/);
   assert.throws(() => service.parse('{'), SyntaxError);
+});
+
+test('a word wider than the stamp breaks inside it and repeated names are joined', () => {
+  const script = `
+import json, runpy, sys
+from PIL import Image, ImageDraw, ImageFont
+m = runpy.run_path('scripts/prepare-pyhanko.py')
+draw = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+font = ImageFont.truetype('public/assets/fonts/stamp/' + sys.argv[1], 20)
+word = 'Сверхдлиннаяфамилиябезпробелов'
+lines = m['wrap_text_lines'](draw, 'Иван ' + word + ' Петров', font, 120, max_lines=8)
+from asn1crypto import x509
+v = runpy.run_path('scripts/verify-cms.py')
+name = lambda pairs: x509.Name(name='', value=x509.RDNSequence([x509.RelativeDistinguishedName([x509.NameTypeAndValue({'type': t, 'value': x509.DirectoryString(name='utf8_string', value=x509.UTF8String(s))})]) for t, s in pairs]))
+text = v['name_text']
+print(json.dumps({
+    'joined': ''.join(lines).replace(' ', '') == 'Иван' + word + 'Петров',
+    'fits': all(draw.textlength(line, font=font) <= 120 for line in lines),
+    'two': text(name([('common_name', 'First'), ('common_name', 'Second')]), *v['DISPLAY_NAME_KEYS']),
+    'organization': text(name([('organization_name', 'Only Org')]), *v['DISPLAY_NAME_KEYS']),
+}))`;
+  const font = fs
+    .readdirSync(path.join(__dirname, '..', 'public', 'assets', 'fonts', 'stamp'))
+    .find((name) => name.endsWith('.ttf'));
+  assert.deepEqual(
+    JSON.parse(execFileSync('python3', ['-c', script, font], { encoding: 'utf8' })),
+    { joined: true, fits: true, two: 'First, Second', organization: 'Only Org' },
+  );
+});
+
+test('every choice of the settings form is one the server accepts, and none is missing', () => {
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  const base = JSON.parse(fs.readFileSync(path.join(root, 'config', 'stamp-config.json'), 'utf8'));
+  for (const font of Object.values(base.appearance.fonts)) font.path = 'font-0000000000000000';
+  const [rule] = base.placements.rules;
+  Object.assign(rule.pages, { page: 1, start: 1, end: 1, pages: [1] });
+  Object.assign(rule.placement, { x: 0, y: 0, columns: 1, stepX: 0, stepY: 0 });
+  const optionsOf = (id) => {
+    const [, body] = new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`).exec(html);
+    return [...body.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+  };
+  const selects = {
+    placementPagesMode: ['pages', 'mode'],
+    placementWidgetPageMode: ['pages', 'widgetPageMode'],
+    placementMode: ['placement', 'mode'],
+    placementAnchor: ['placement', 'anchor'],
+  };
+  for (const [id, [group, key]] of Object.entries(selects)) {
+    const options = optionsOf(id);
+    for (const option of options) {
+      const stampConfig = structuredClone(base);
+      stampConfig.placements.rules[0][group][key] = option;
+      assert.doesNotThrow(() => validateStampConfigBody({ stampConfig }), `${id}: ${option}`);
+    }
+    // A value the form does not know would be saved as an empty string.
+    const stampConfig = structuredClone(base);
+    stampConfig.placements.rules[0][group][key] = '';
+    assert.throws(
+      () => validateStampConfigBody({ stampConfig }),
+      (error) => {
+        const { allowedValues } = error.details.errors.find(
+          (item) => item.keyword === 'enum',
+        ).params;
+        assert.deepEqual([...options].sort(), [...allowedValues].sort());
+        return true;
+      },
+    );
+  }
 });

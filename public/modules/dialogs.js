@@ -5,15 +5,80 @@
   const RUTOKEN_PIN_MIN_LENGTH = 6;
   const RUTOKEN_PIN_MAX_LENGTH = 32;
 
-  function createDialogManager(document) {
+  // The second click of a double click lands on the backdrop of the window
+  // the first one opened: it must not close that window.
+  const BACKDROP_CLICK_DELAY_MS = 600;
+
+  // Every window of the page opens through one stack: the rest of the page
+  // is inert under the top window, so Tab stays inside it, and closing it
+  // gives the focus back to where it was.
+  function createModalStack(document, { now = Date.now, restoreFocus = () => {} } = {}) {
+    const stack = [];
+
+    function sync() {
+      const top = stack.at(-1)?.element;
+      for (const element of document.body?.children || []) {
+        // The busy overlay announces progress over an open window.
+        if (element.id !== 'busyOverlay') element.inert = Boolean(top) && element !== top;
+      }
+    }
+
+    function close(element) {
+      const index = stack.findIndex((entry) => entry.element === element);
+      if (index < 0) return;
+      const [{ previousFocus }] = stack.splice(index, 1);
+      sync();
+      // A hidden window keeps the focus until the next layout.
+      if (element.contains?.(document.activeElement)) document.activeElement.blur();
+      previousFocus?.focus?.();
+      if (!stack.length && document.activeElement === document.body) restoreFocus();
+    }
+
+    // `element` is the backdrop, a direct child of the body. `dismiss`
+    // handles Escape and a click on the backdrop itself.
+    function open(element, dismiss) {
+      if (stack.some((entry) => entry.element === element)) return;
+      stack.push({
+        element,
+        dismiss,
+        openedAt: now(),
+        previousFocus: document.activeElement,
+      });
+      sync();
+    }
+
+    document.addEventListener?.('click', (event) => {
+      const top = stack.at(-1);
+      if (event.target === top?.element && now() - top.openedAt >= BACKDROP_CLICK_DELAY_MS) {
+        top.dismiss();
+      }
+    });
+    document.addEventListener?.('keydown', (event) => {
+      if (event.key !== 'Escape' || !stack.length) return;
+      event.preventDefault();
+      stack.at(-1).dismiss();
+    });
+
+    return Object.freeze({ close, open });
+  }
+
+  function createDialogManager(document, modals = createModalStack(document)) {
     let activeDialog = null;
+
+    function open(backdrop, dismiss) {
+      activeDialog = backdrop;
+      document.body.appendChild(backdrop);
+      modals.open(backdrop, dismiss);
+    }
 
     function close() {
       activeDialog?.querySelectorAll?.('[data-sensitive-input]').forEach((input) => {
         input.value = '';
       });
-      activeDialog?.remove();
+      const closed = activeDialog;
       activeDialog = null;
+      closed?.remove();
+      if (closed) modals.close(closed);
     }
 
     function rejectAndClose(reject, message) {
@@ -35,7 +100,6 @@
         const error = fragment.querySelector('#rutokenPinError');
         const confirm = fragment.querySelector('#confirmRutokenPin');
         const cancel = fragment.querySelector('#cancelRutokenPin');
-        activeDialog = backdrop;
         if (errorMessage) {
           error.textContent = errorMessage;
           error.classList.remove('hidden');
@@ -71,11 +135,9 @@
           submit();
         });
         confirm.addEventListener('click', submit);
-        cancel.addEventListener('click', () => rejectAndClose(reject, 'Ввод PIN-кода отменён.'));
-        backdrop.addEventListener('click', (event) => {
-          if (event.target === backdrop) rejectAndClose(reject, 'Ввод PIN-кода отменён.');
-        });
-        document.body.appendChild(backdrop);
+        const dismiss = () => rejectAndClose(reject, 'Ввод PIN-кода отменён.');
+        cancel.addEventListener('click', dismiss);
+        open(backdrop, dismiss);
         root.requestAnimationFrame(() => input.focus());
       });
     }
@@ -103,19 +165,13 @@
           formatFingerprint(certificate.thumbprint);
         const confirm = fragment.querySelector('#confirmSigning');
         const cancel = fragment.querySelector('#cancelSigning');
-        activeDialog = backdrop;
+        const dismiss = () => rejectAndClose(reject, 'Подписание отменено пользователем.');
         confirm.addEventListener('click', () => {
           close();
           resolve();
         });
-        cancel.addEventListener('click', () =>
-          rejectAndClose(reject, 'Подписание отменено пользователем.'),
-        );
-        backdrop.addEventListener('click', (event) => {
-          if (event.target === backdrop)
-            rejectAndClose(reject, 'Подписание отменено пользователем.');
-        });
-        document.body.appendChild(backdrop);
+        cancel.addEventListener('click', dismiss);
+        open(backdrop, dismiss);
         root.requestAnimationFrame(() => confirm.focus());
       });
     }
@@ -151,22 +207,17 @@
           resolve(index);
         };
         const cancel = () => rejectAndClose(reject, cancelMessage);
-        activeDialog = backdrop;
         list.addEventListener('change', sync);
+        list.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          choose();
+        });
         confirm.addEventListener('click', choose);
         fragment.querySelector('#cancelCertificatePicker').addEventListener('click', cancel);
         fragment.querySelector('#closeCertificatePicker').addEventListener('click', cancel);
-        backdrop.addEventListener('click', (event) => {
-          if (event.target === backdrop) cancel();
-        });
-        backdrop.addEventListener('keydown', (event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            cancel();
-          }
-        });
         sync();
-        document.body.appendChild(backdrop);
+        open(backdrop, cancel);
         root.requestAnimationFrame(() => {
           const focus =
             list.querySelector('input[name="certificate"]:checked')
@@ -179,5 +230,5 @@
     return Object.freeze({ close, openCertificatePicker, openPin, openSigningConfirmation });
   }
 
-  root.PdfSigningDialogs = Object.freeze({ createDialogManager });
+  root.PdfSigningDialogs = Object.freeze({ createDialogManager, createModalStack });
 })(window);

@@ -10,6 +10,22 @@
       return error;
     }
 
+    function createNetworkError() {
+      return createError({
+        code: 'NETWORK_ERROR',
+        message: 'Нет связи с сервером. Проверьте подключение к интернету и повторите.',
+      });
+    }
+
+    async function request(url, options) {
+      try {
+        return await fetchImpl(url, options);
+      } catch (error) {
+        // The browser's own text is English and names no reason.
+        throw error?.name === 'AbortError' ? error : createNetworkError();
+      }
+    }
+
     async function readJson(response) {
       try {
         return await response.json();
@@ -19,7 +35,7 @@
     }
 
     async function requestJson(url, options, fallbackMessage) {
-      const response = await fetchImpl(url, options);
+      const response = await request(url, options);
       const data = await readJson(response);
       if (!response.ok || !data?.ok) throw createError(data, fallbackMessage);
       return data;
@@ -60,7 +76,7 @@
           resolve(data);
         });
         for (const type of ['error', 'abort', 'timeout']) {
-          request.addEventListener(type, () => reject(createError(null, fallbackMessage)));
+          request.addEventListener(type, () => reject(createNetworkError()));
         }
         request.send(JSON.stringify(payload));
       });
@@ -68,7 +84,7 @@
 
     // The preview answers with the PDF itself; an error is still JSON.
     async function requestPdf(url, options, fallbackMessage) {
-      const response = await fetchImpl(url, options);
+      const response = await request(url, options);
       if (!response.ok) throw createError(await readJson(response), fallbackMessage);
       return response.blob();
     }
@@ -76,6 +92,12 @@
     return Object.freeze({
       loadStampConfig: () =>
         requestJson('./api/stamp-config', undefined, 'Не удалось загрузить конфиг штампа.'),
+      checkStampConfig: (stampConfig) =>
+        requestJson(
+          './api/stamp-config/check',
+          postJson({ stampConfig }),
+          'Не удалось проверить настройки штампа.',
+        ),
       loadFonts: () =>
         requestJson('./api/fonts', undefined, 'Не удалось загрузить список шрифтов.'),
       uploadDocument: (payload, { onProgress } = {}) =>

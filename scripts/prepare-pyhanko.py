@@ -321,6 +321,13 @@ def wrap_text_lines(draw, value, font, max_width, max_lines=2, break_anywhere=Fa
 
     while index < len(units):
         unit = units[index]
+        if not current and draw.textlength(unit, font=font) > max_width:
+            # A word wider than the stamp breaks where it reaches the edge.
+            head = unit
+            while len(head) > 1 and draw.textlength(head, font=font) > max_width:
+                head = head[:-1]
+            units[index : index + 1] = [head, unit[len(head) :]] if head != unit else [unit]
+            unit = head
         candidate = f'{current}{unit}' if break_anywhere else f'{current} {unit}'.strip()
         if not current or draw.textlength(candidate, font=font) <= max_width:
             current = candidate
@@ -781,7 +788,7 @@ def prepare():
 
     with input_path.open('rb') as inf:
         writer = IncrementalPdfFileWriter(inf)
-        existing_count = sum(1 for _ in enumerate_sig_fields(writer, filled_status=None))
+        existing_count = sum(1 for _ in enumerate_sig_fields(writer, filled_status=True))
         signature_index = existing_count + 1
         max_signatures = int(config.get('limits', {}).get('maxSignatures', 4))
         if existing_count >= max_signatures:
@@ -790,7 +797,7 @@ def prepare():
         placement_plan = build_placement_plan(config, writer, signature_index)
         # The stamps on the other pages change page content, which is not allowed
         # after a signature: it would invalidate every earlier one.
-        if next(enumerate_sig_fields(writer, filled_status=True), None) is None:
+        if existing_count == 0:
             apply_extra_stamps(writer, config, metadata, placement_plan)
 
         field_name = free_field_name(writer, signature_index)

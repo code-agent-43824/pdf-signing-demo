@@ -130,21 +130,32 @@ def digest_bytes(oid, payload):
     return bytes(gosthash.new(name, data=bytearray(payload)).digest())
 
 
+DISPLAY_NAME_KEYS = ('common_name', 'organization_name', 'organizational_unit_name')
+
+
+def name_text(name, *keys):
+    """Return the first of the name's attributes present; a repeated one is joined."""
+    for key in keys:
+        value = name.native.get(key)
+        if isinstance(value, list):
+            value = ', '.join(str(item) for item in value)
+        if value:
+            return str(value)
+    return ''
+
+
 def certificate_identity(certificate):
     cert_der = certificate.dump()
-    subject = certificate.subject.native
-    issuer = certificate.issuer.native
+    subject = certificate.subject
+    issuer = certificate.issuer
     not_after = certificate['tbs_certificate']['validity']['not_after'].native
     if not_after.tzinfo is None:
         not_after = not_after.replace(tzinfo=timezone.utc)
-    organization = subject.get('organization_name') or ''
-    if isinstance(organization, list):
-        organization = ', '.join(str(item) for item in organization)
     return {
         'certificateSha256': hashlib.sha256(cert_der).hexdigest(),
-        'subjectName': subject.get('common_name') or certificate.subject.human_friendly,
-        'subjectOrganization': organization,
-        'issuerName': issuer.get('common_name') or certificate.issuer.human_friendly,
+        'subjectName': name_text(subject, *DISPLAY_NAME_KEYS) or subject.human_friendly,
+        'subjectOrganization': name_text(subject, 'organization_name'),
+        'issuerName': name_text(issuer, *DISPLAY_NAME_KEYS) or issuer.human_friendly,
         'thumbprint': hashlib.sha256(cert_der).hexdigest().upper(),
         'serialNumber': format(certificate.serial_number, 'X'),
         'validToDate': not_after.isoformat(),

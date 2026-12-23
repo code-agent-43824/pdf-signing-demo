@@ -3,6 +3,7 @@ const express = require('express');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
 const { createPreparedPdf, embedCmsSignature, signedContent } = require('../signing/pades');
+const { assertExistingSignatures } = require('../signing/existing-signatures');
 const { inspectPdf } = require('../signing/pdf-inspector');
 const {
   CmsVerificationError,
@@ -185,6 +186,14 @@ function createSigningRouter({
     }
   }
 
+  // Reads a PDF new to the server and refuses one it could not sign.
+  async function inspectDocument(pdf, signal) {
+    const { pages, facts, existing } = await inspectPdf(pdf, { signal });
+    metrics.observePdf(pdf.length, pages);
+    await assertExistingSignatures(pdf, existing, { signal });
+    return { pages, facts, signedByteRanges: existing.signatures.map((item) => item.byteRange) };
+  }
+
   function storedDocument(documentId) {
     const document = documents.getPrepared(documentId);
     if (!document) {
@@ -228,12 +237,12 @@ function createSigningRouter({
       const sourceBuffer = decodePdfBase64(req.body.pdfBase64);
       const stored = await operationQueue.run(
         async (signal) => {
-          const { pages, facts } = await inspectPdf(sourceBuffer, { signal });
-          metrics.observePdf(sourceBuffer.length, pages);
+          const { pages, facts, signedByteRanges } = await inspectDocument(sourceBuffer, signal);
           const documentId = documents.create(
             {
               pdf: sourceBuffer,
               pages,
+              signedByteRanges,
               downloadName: createDownloadName(req.body.sourceName),
             },
             ownerKeyForRequest(req),
@@ -307,9 +316,8 @@ function createSigningRouter({
             signer = await signerForDocument(source, certificateDer, signal);
           } else {
             signer = await inspectSigner(certificateDer, signal);
-            const { pages } = await inspectPdf(uploadedBuffer, { signal });
-            metrics.observePdf(uploadedBuffer.length, pages);
-            source = { pdf: uploadedBuffer, pages, downloadName: null };
+            const { pages, signedByteRanges } = await inspectDocument(uploadedBuffer, signal);
+            source = { pdf: uploadedBuffer, pages, signedByteRanges, downloadName: null };
           }
           // A full storage must refuse before the user signs, not after.
           const ownerKey = ownerKeyForRequest(req);
@@ -332,6 +340,7 @@ function createSigningRouter({
             {
               ...sessionPdf,
               ownerKey,
+              signedByteRanges: source.signedByteRanges,
               expectedCertificateSha256: signer.certificateSha256,
               downloadName:
                 req.body.sourceName || !source.downloadName
@@ -425,6 +434,7 @@ function createSigningRouter({
             let embeddedIntegrity;
             try {
               embeddedIntegrity = await verifyEveryEmbeddedSignature(signedPdf, {
+                byteRanges: [...session.signedByteRanges, session.byteRange],
                 expectedLastCertificateSha256: session.expectedCertificateSha256,
                 signal,
               });

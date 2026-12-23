@@ -523,7 +523,7 @@ input:focus-visible + .radio {
 }
 .plugin-badge.is-neutral {
   background: var(--line);
-  color: var(--muted);
+  color: #4f5a67;
 }
 .plugin-diagnostics {
   grid-column: 1 / -1;
@@ -1685,37 +1685,18 @@ input:focus-visible + .position-cell {
 }
 .preview-stamp {
   position: absolute;
-  min-width: 120px;
-  max-width: 82%;
   overflow: hidden;
 }
-.preview-stamp-inner {
-  width: 100%;
-  height: 100%;
-}
-.preview-stamp-title {
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: pre-line;
+.preview-stamp-line {
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .preview-stamp-separator {
-  width: 100%;
-  border-radius: 999px;
-}
-.preview-stamp-rows {
-  display: grid;
-}
-.preview-stamp-row {
-  display: grid;
-  gap: 3px;
-}
-.preview-stamp-label {
-  font-weight: 700;
-  line-height: 1.1;
+  position: absolute;
 }
 .preview-stamp-value {
-  line-height: 1.15;
-  word-break: break-word;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .preview-sidepanel {
   display: grid;
@@ -2086,6 +2067,12 @@ input:focus-visible + .position-cell {
 }
 
 @media (max-width: 420px) {
+  .plugin-option {
+    grid-template-columns: 1fr;
+  }
+  .plugin-more {
+    justify-self: start;
+  }
   .stamp-row {
     grid-template-columns: 1fr;
   }

@@ -539,11 +539,16 @@ function validateStampConfig(config) {
     || renderedHeight > MAX_STAMP_SIDE
     || renderedWidth * renderedHeight > MAX_STAMP_PIXELS
   ) {
-    throw new HttpError(400, 'STAMP_TOO_LARGE', 'Некорректная конфигурация штампа.', {
-      renderedWidth,
-      renderedHeight,
-      maxPixels: MAX_STAMP_PIXELS,
-    });
+    throw new HttpError(
+      400,
+      'STAMP_TOO_LARGE',
+      'Штамп слишком большой: уменьшите ширину, высоту или масштаб.',
+      {
+        renderedWidth,
+        renderedHeight,
+        maxPixels: MAX_STAMP_PIXELS,
+      },
+    );
   }
 
   for (const [index, rule] of config.placements.rules.entries()) {
@@ -612,6 +617,27 @@ function validatePreviewBody(body) {
   if (body.stampConfig) {
     validateStampConfig(body.stampConfig);
   }
+}
+
+// Names the first wrong value by its path in the config, which holds only
+// the schema's own names.
+function validateStampConfigBody(body) {
+  const config = body?.stampConfig;
+  if (!validateStampConfigSchema(config)) {
+    const [error] = validateStampConfigSchema.errors;
+    const path = error.instancePath.slice(1).replaceAll('/', '.');
+    const { limit, comparison } = error.params;
+    const bound = Number.isFinite(limit) && comparison ? ` (нужно ${comparison} ${limit})` : '';
+    throw new HttpError(
+      400,
+      'INVALID_STAMP_CONFIG',
+      path
+        ? `Недопустимое значение настройки «${path}»${bound}.`
+        : 'Недопустимый набор настроек штампа.',
+      { errors: validateStampConfigSchema.errors.slice(0, 20) },
+    );
+  }
+  validateStampConfig(config);
 }
 
 function validateStampConfigForDocument(config, pageCount) {
@@ -757,5 +783,6 @@ module.exports = {
   validatePrepareBody,
   validatePreviewBody,
   validateStampConfig,
+  validateStampConfigBody,
   validateStampConfigForDocument,
 };

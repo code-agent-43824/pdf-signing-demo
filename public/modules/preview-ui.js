@@ -59,6 +59,7 @@
       onExpired = () => {},
       onDownloadError = () => {},
       onShareError = () => {},
+      modals = { close() {}, open() {} },
       now = Date.now,
       schedule = root.setTimeout.bind(root),
       cancelSchedule = root.clearTimeout.bind(root),
@@ -104,12 +105,14 @@
 
     function closeResult() {
       byId('resultDialog').classList.add('hidden');
+      modals.close(byId('resultDialog'));
     }
 
     function openResult({ details = false } = {}) {
       if (!currentResult) return;
       setDetailsExpanded(details);
       byId('resultDialog').classList.remove('hidden');
+      modals.open(byId('resultDialog'), closeResult);
       byId('resultChooseButton').focus?.();
     }
 

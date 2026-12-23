@@ -53,7 +53,7 @@ const sessions = createSessionStore({
   ttlMs: sessionTtlMs,
   tombstoneTtlMs: sessionTtlMs,
   maxSessions: positiveInteger(process.env.SIGNING_MAX_SESSIONS, 64, 1, 256),
-  maxSessionsPerOwner: positiveInteger(process.env.SIGNING_MAX_SESSIONS_PER_IP, 3, 1, 32),
+  maxSessionsPerOwner: positiveInteger(process.env.SIGNING_MAX_SESSIONS_PER_IP, 8, 1, 32),
   maxMemoryBytes: positiveInteger(
     process.env.SIGNING_SESSION_MEMORY_BYTES,
     64 * 1024 * 1024,
@@ -83,7 +83,7 @@ const documents = createSessionStore({
   ttlMs: documentTtlMs,
   tombstoneTtlMs: documentTtlMs,
   maxSessions: positiveInteger(process.env.DOCUMENT_MAX_COUNT, 64, 1, 256),
-  maxSessionsPerOwner: positiveInteger(process.env.DOCUMENT_MAX_PER_IP, 3, 1, 32),
+  maxSessionsPerOwner: positiveInteger(process.env.DOCUMENT_MAX_PER_IP, 8, 1, 32),
   maxMemoryBytes: positiveInteger(
     process.env.DOCUMENT_MEMORY_BYTES,
     64 * 1024 * 1024,

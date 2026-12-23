@@ -14,8 +14,7 @@ const PREPARE_PYHANKO_SCRIPT_PATH = path.join(
 const DEFAULT_SIGNATURE_LENGTH = 16000;
 // The codes with which the worker refuses a document.
 const REFUSALS = {
-  SIGNATURE_LIMIT:
-    'В документе слишком много полей подписи: ещё одну подпись сервис добавить не может.',
+  SIGNATURE_LIMIT: 'В документе слишком много подписей: ещё одну сервис добавить не может.',
   UNREADABLE_PDF:
     'Структура PDF повреждена или не поддерживается. Сохраните документ заново в другой программе и выберите его снова.',
 };

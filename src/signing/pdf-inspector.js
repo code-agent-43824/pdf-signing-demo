@@ -50,7 +50,7 @@ async function inspectPdf(
     const { status, code, publicMessage, details } = result.error;
     throw new HttpError(status, code, publicMessage, details);
   }
-  return { pages: result.pages, facts: result.facts };
+  return { pages: result.pages, facts: result.facts, existing: result.existing };
 }
 
 module.exports = { inspectPdf };

@@ -52,6 +52,74 @@ function widgetRect(widget) {
   };
 }
 
+// Calls visit(field, widgets) for every signature field of the form tree.
+function visitSignatureFields(document, visit) {
+  const context = document.context;
+  const visited = new Set();
+
+  function visitField(ref, inheritedType, depth) {
+    const field = resolveDict(context, ref);
+    if (!field || depth > MAX_FIELD_DEPTH) return;
+    if (ref instanceof PDFRef) {
+      if (visited.has(ref.toString())) return;
+      visited.add(ref.toString());
+    }
+    const fieldType = nameOf(field.get(PDFName.of('FT'))) || inheritedType;
+    const kids = lookupOptional(field, 'Kids', PDFArray)?.asArray() || [];
+    const childFields = kids.filter((kid) => resolveDict(context, kid)?.has(PDFName.of('T')));
+    if (childFields.length) {
+      for (const kid of childFields) visitField(kid, fieldType, depth + 1);
+      return;
+    }
+    if (fieldType === '/Sig') visit(field, kids.length ? kids : [ref]);
+  }
+
+  const acroForm = lookupOptional(document.catalog, 'AcroForm', PDFDict);
+  const fields = acroForm ? lookupOptional(acroForm, 'Fields', PDFArray) : null;
+  for (const ref of fields?.asArray() || []) visitField(ref, null, 0);
+}
+
+function byteRangeOf(signature) {
+  const range = lookupOptional(signature, 'ByteRange', PDFArray);
+  const numbers = (range?.asArray() || []).map((item) =>
+    item instanceof PDFNumber ? item.asNumber() : NaN,
+  );
+  return numbers.length === 4 && numbers.every(Number.isSafeInteger) ? numbers : null;
+}
+
+// DocMDP level 1: no change is allowed after the signature, another
+// signature included. Levels 2 and 3 allow signing.
+function forbidsChanges(signature) {
+  const references = lookupOptional(signature, 'Reference', PDFArray)?.asArray() || [];
+  return references.some((item) => {
+    const reference = resolveDict(signature.context, item);
+    if (!reference || nameOf(reference.get(PDFName.of('TransformMethod'))) !== '/DocMDP') {
+      return false;
+    }
+    const parameters = lookupOptional(reference, 'TransformParams', PDFDict);
+    return Boolean(parameters && lookupOptional(parameters, 'P', PDFNumber)?.asNumber() === 1);
+  });
+}
+
+// The signatures of the document as its structure gives them: the text
+// "/ByteRange" elsewhere in the file is not a signature. A null byteRange is
+// a signature without a usable one.
+function describeExistingSignatures(document) {
+  const found = new Set();
+  visitSignatureFields(document, (field) => {
+    const signature = lookupOptional(field, 'V', PDFDict);
+    if (signature) found.add(signature);
+  });
+  const signatures = [...found];
+  return {
+    changesForbidden: signatures.some(forbidsChanges),
+    signatures: signatures.map((signature) => ({
+      byteRange: byteRangeOf(signature),
+      timestamp: nameOf(signature.get(PDFName.of('SubFilter'))) === '/ETSI.RFC3161',
+    })),
+  };
+}
+
 function describePdfDocument(document) {
   const context = document.context;
   const pages = document.getPages();
@@ -81,25 +149,8 @@ function describePdfDocument(document) {
 
   const signatureFields = [];
   let signatureCount = 0;
-  const visited = new Set();
-
-  function visitField(ref, inheritedType, depth) {
-    const field = resolveDict(context, ref);
-    if (!field || depth > MAX_FIELD_DEPTH) return;
-    if (ref instanceof PDFRef) {
-      if (visited.has(ref.toString())) return;
-      visited.add(ref.toString());
-    }
-    const fieldType = nameOf(field.get(PDFName.of('FT'))) || inheritedType;
-    const kids = lookupOptional(field, 'Kids', PDFArray)?.asArray() || [];
-    const childFields = kids.filter((kid) => resolveDict(context, kid)?.has(PDFName.of('T')));
-    if (childFields.length) {
-      for (const kid of childFields) visitField(kid, fieldType, depth + 1);
-      return;
-    }
-    if (fieldType !== '/Sig') return;
-    signatureCount += 1;
-    const widgets = kids.length ? kids : [ref];
+  visitSignatureFields(document, (field, widgets) => {
+    if (lookupOptional(field, 'V', PDFDict)) signatureCount += 1;
     for (const widgetRef of widgets) {
       const widget = resolveDict(context, widgetRef);
       if (!widget) continue;
@@ -107,11 +158,7 @@ function describePdfDocument(document) {
       const pageIndex = pageOfWidget(widgetRef instanceof PDFRef ? widgetRef : null, widget);
       if (rect && pageIndex !== null) signatureFields.push({ page: pageIndex + 1, ...rect });
     }
-  }
-
-  const acroForm = lookupOptional(document.catalog, 'AcroForm', PDFDict);
-  const fields = acroForm ? lookupOptional(acroForm, 'Fields', PDFArray) : null;
-  for (const ref of fields?.asArray() || []) visitField(ref, null, 0);
+  });
 
   return {
     pageCount: pages.length,
@@ -121,4 +168,4 @@ function describePdfDocument(document) {
   };
 }
 
-module.exports = { describePdfDocument };
+module.exports = { describeExistingSignatures, describePdfDocument };
