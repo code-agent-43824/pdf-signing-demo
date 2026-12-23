@@ -468,6 +468,42 @@ test('CryptoPro adapter builds detached CAdES-BES from the prepared digest', asy
   assert.equal(calls[4][3], 7);
 });
 
+test('CryptoPro password cancel is a user cancel, any other signing error is not', async () => {
+  const { PdfSigningCryptoPro: adapter } = loadBrowserModules([
+    'certificates.js',
+    'cryptopro-adapter.js',
+  ]);
+  const signWithError = (failure, getLastError) =>
+    adapter.sign(
+      {
+        ...(getLastError ? { getLastError } : {}),
+        async CreateObjectAsync(name) {
+          if (name === 'CAdESCOM.HashedData') return { async Hash() {} };
+          if (name === 'CAdESCOM.CPSigner') return {};
+          return {
+            async SignHash() {
+              throw failure;
+            },
+          };
+        },
+      },
+      { algorithm: 'ГОСТ Р 34.10-2012 256', label: 'Тест', certificate: {} },
+      'digest-base64',
+    );
+  const isCancel = (error) => error.code === 'USER_CANCELLED';
+
+  // The text of CSP 5.0.13800; the plugin may keep it out of error.message.
+  const cancelled = 'The action was cancelled by the user. (0x8010006E)';
+  await assert.rejects(signWithError(new Error(cancelled)), isCancel);
+  await assert.rejects(
+    signWithError(new Error('failed'), () => cancelled),
+    isCancel,
+  );
+
+  const failure = new Error('Keyset does not exist (0x80090016)');
+  await assert.rejects(signWithError(failure), (error) => error === failure);
+});
+
 test('CryptoPro offers only usable store certificates and counts the hidden ones', async () => {
   const window = loadBrowserModules(['certificates.js', 'cryptopro-adapter.js']);
   const day = 24 * 60 * 60 * 1000;

@@ -57,7 +57,7 @@ test('UI separates integrity, trust and qualified status without false success c
   assert.match(previewUi, /Цепочка доверия, срок, отзыв и назначение ключа не проверялись/);
   assert.match(
     cryptoProAdapter,
-    /const cmsSignature = await signedData\.SignHash\([\s\S]*?return normalizeBase64\(cmsSignature\);/,
+    /cmsSignature = await signedData\.SignHash\([\s\S]*?return normalizeBase64\(cmsSignature\);/,
   );
   assert.match(
     rutokenAdapter,

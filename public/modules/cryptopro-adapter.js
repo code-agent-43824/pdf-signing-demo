@@ -148,7 +148,15 @@
     const signer = await createObject(plugin, 'CAdESCOM.CPSigner');
     await setProp(signer, 'propset_Certificate', 'Certificate', certificate.certificate);
     const signedData = await createObject(plugin, 'CAdESCOM.CadesSignedData');
-    const cmsSignature = await signedData.SignHash(hashedData, signer, plugin.CADESCOM_CADES_BES);
+    let cmsSignature;
+    try {
+      cmsSignature = await signedData.SignHash(hashedData, signer, plugin.CADESCOM_CADES_BES);
+    } catch (error) {
+      if (!isUserCancelledError(plugin, error)) throw error;
+      throw Object.assign(new Error('Подписание отменено пользователем.'), {
+        code: 'USER_CANCELLED',
+      });
+    }
     return normalizeBase64(cmsSignature);
   }
 
@@ -164,6 +172,13 @@
 
   function getErrorMessage(plugin, error) {
     return plugin?.getLastError ? plugin.getLastError(error) : error?.message;
+  }
+
+  // The CSP itself asks for the container password. Cancelling that window
+  // fails the signature with SCARD_W_CANCELLED_BY_USER; the text around the
+  // code depends on the system language.
+  function isUserCancelledError(plugin, error) {
+    return /0x8010006E/i.test(String(getErrorMessage(plugin, error)));
   }
 
   // Settles like the promise unless the signal aborts first. An aborted wait
