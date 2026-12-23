@@ -56,8 +56,8 @@ function createSessionStore({
     }
   }
 
-  // A store of uploaded documents keeps the newest ones of an owner: a new
-  // upload expires the owner's oldest entry instead of failing.
+  // With evictOldestPerOwner the store keeps the newest entries of an owner:
+  // a new one expires the owner's oldest instead of failing.
   function evictOldestOf(ownerKey, timestamp) {
     let oldest = null;
     for (const session of sessions.values()) {

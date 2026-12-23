@@ -141,7 +141,7 @@ before(async () => {
       SIGNING_CONCURRENCY: '1',
       SIGNING_MAX_QUEUE: '1',
       SIGNING_MAX_SESSIONS: '128',
-      SIGNING_MAX_SESSIONS_PER_IP: '32',
+      SIGNING_MAX_SESSIONS_PER_IP: '3',
       SIGNING_SESSION_MEMORY_BYTES: String(256 * 1024 * 1024),
       SIGNING_RESULT_TTL_MS: '1000',
       STORAGE_CLEANUP_INTERVAL_MS: '100',
@@ -930,6 +930,32 @@ test('prepare signs the uploaded document by its ID, keeping its name', async ()
   }
 });
 
+// CryptoPro asks for the container password after prepare, so every cancelled
+// window leaves a prepared session behind.
+test('abandoned sessions do not stop the same address from signing again', async () => {
+  const sessionIds = [];
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const response = await postJson('api/sign/prepare', { signer: validSigner() });
+    const payload = await response.json();
+    assert.equal(response.status, 200, payload.code);
+    sessionIds.push(payload.sessionId);
+  }
+  const cmsSignatureBase64 = createTestCms(Buffer.from('x'), 'abandoned').toString('base64');
+  await assertSafeError(
+    await postJson('api/sign/complete', { sessionId: sessionIds[0], cmsSignatureBase64 }),
+    404,
+    'SESSION_NOT_FOUND',
+  );
+  // The newer ones are still open: there the wrong CMS itself is refused.
+  for (const sessionId of sessionIds.slice(1)) {
+    await assertSafeError(
+      await postJson('api/sign/complete', { sessionId, cmsSignatureBase64 }),
+      400,
+      'CMS_INTEGRITY_FAILED',
+    );
+  }
+});
+
 test('legacy public generated files are not served by either static route', async () => {
   const response = await fetch(new URL(`generated/${path.basename(publicLeakProbePath)}`, baseUrl));
   assert.equal(response.status, 404);
@@ -1060,7 +1086,7 @@ test('liveness and readiness are available only through the production base path
     },
   );
   assert.equal(ready.storage.sessions.maxSessions, 128);
-  assert.equal(ready.storage.sessions.maxSessionsPerOwner, 32);
+  assert.equal(ready.storage.sessions.maxSessionsPerOwner, 3);
   assert.equal(ready.storage.sessions.maxMemoryBytes, 256 * 1024 * 1024);
   assert.equal(ready.storage.results.maxResults, 32);
   assert.equal(ready.storage.results.maxDiskBytes, 128 * 1024 * 1024);

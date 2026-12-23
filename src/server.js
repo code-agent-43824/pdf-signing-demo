@@ -60,6 +60,9 @@ const sessions = createSessionStore({
     1024 * 1024,
     1024 * 1024 * 1024,
   ),
+  // CryptoPro asks for the container password after prepare, so a cancelled
+  // window leaves its session behind: it must not block the next attempt.
+  evictOldestPerOwner: true,
 });
 // Uploaded PDFs kept for previews and signing. The browser uploads again
 // when its document has expired or was evicted by a newer upload.
