@@ -34,8 +34,11 @@ const adb = async (...args) =>
 
 // The CSP asks for random input, passwords and consent in Android windows of
 // its own, which geckodriver does not see. Answers them until stopped: agrees,
-// leaves passwords empty and feeds the random number screen with touches.
+// types the container password, unless told to cancel it, and feeds the random
+// number screen with touches.
+const PASSWORD = '12345678';
 function answerCspDialogs() {
+  const answers = { cancelPassword: false, cancelled: 0 };
   let stopped = false;
   let shown = '';
   let count = 0;
@@ -73,13 +76,29 @@ function answerCspDialogs() {
         await adb('exec-out', 'screencap', '-p'),
       );
     }
-    const agree = nodes.find(
-      ({ type, text, enabled }) =>
-        type === 'Button' && enabled && /^(ok|ок|yes|да|allow|разрешить|next|далее)$/i.test(text),
-    );
+    const tap = ({ bounds: [left, top_, right, bottom] }) =>
+      `input tap ${(left + right) >> 1} ${(top_ + bottom) >> 1}`;
+    const button = (label) =>
+      nodes.find(({ type, text, enabled }) => type === 'Button' && enabled && label.test(text));
+    const fields = nodes.filter(({ type }) => type === 'EditText');
+    if (fields.length === 1 && answers.cancelPassword) {
+      answers.cancelPassword = false;
+      answers.cancelled += 1;
+      await adb('shell', tap(button(/^(cancel|отмена)$/i)));
+      return;
+    }
+    // An empty field reports its hint.
+    if (fields.length && /[a-zа-я]/i.test(fields[0].text)) {
+      const next = `; input keyevent KEYCODE_TAB; input text ${PASSWORD}`;
+      await adb(
+        'shell',
+        `${tap(fields[0])}; input text ${PASSWORD}${fields.length > 1 ? next : ''}`,
+      );
+      return;
+    }
+    const agree = button(/^(ok|ок|yes|да|allow|разрешить|next|далее)$/i);
     if (agree) {
-      const [left, top_, right, bottom] = agree.bounds;
-      await adb('shell', `input tap ${(left + right) >> 1} ${(top_ + bottom) >> 1}`);
+      await adb('shell', tap(agree));
       return;
     }
     const progress = shown.match(/: (\d+)%/);
@@ -103,10 +122,11 @@ function answerCspDialogs() {
       await delay(1500);
     }
   })();
-  return async () => {
+  answers.stop = async () => {
     stopped = true;
     await loop;
   };
+  return answers;
 }
 
 // Runs in the page, as the plug-in's own demo page does it.
@@ -140,6 +160,28 @@ const INSTALL_CERTIFICATE = `
     await enroll.InstallResponse(4, arguments[0], 7, '');
     return 'installed';
   })().then((value) => done({ value }), (error) => done({ error: cadesplugin.getLastError(error) }));`;
+
+// Without it the CSP refuses to sign: 0x800B0109, an untrusted root.
+const TRUST_ROOT = `
+  const done = arguments[arguments.length - 1];
+  (async () => {
+    const certificate = await cadesplugin.CreateObjectAsync('CAdESCOM.Certificate');
+    await certificate.Import(arguments[0]);
+    const store = await cadesplugin.CreateObjectAsync('CAdESCOM.Store');
+    await store.Open(2, 'Root', 2);
+    await store.Add(certificate);
+    await store.Close();
+    return 'trusted';
+  })().then((value) => done({ value }), (error) => done({ error: cadesplugin.getLastError(error) }));`;
+
+async function readRoot() {
+  const page = await (await fetch(`${TEST_CA}/certcarc.asp`)).text();
+  const renewal = page.match(/nRenewals\s*=\s*(\d+)/)?.[1] ?? '0';
+  const root = await (
+    await fetch(`${TEST_CA}/certnew.cer?ReqID=CACert&Renewal=${renewal}&Enc=b64`)
+  ).text();
+  return root.replace(/-----[^-]+-----|\s/g, '');
+}
 
 async function issueCertificate(request) {
   const form = new URLSearchParams({
@@ -183,13 +225,24 @@ async function enrollAndSign(session, run) {
     run(
       `const node = document.getElementById('${id}'); return Boolean(node?.getClientRects().length && !node.disabled)`,
     );
-  const stopAnswering = answerCspDialogs();
+  const answers = answerCspDialogs();
   try {
     const request = await runAsync(CREATE_REQUEST);
     console.log(`certificate request: ${request.length} characters`);
     console.log(
       'certificate:',
       await runAsync(INSTALL_CERTIFICATE, await issueCertificate(request)),
+    );
+
+    console.log(
+      'root:',
+      await runAsync(TRUST_ROOT, await readRoot()).catch(async (error) => {
+        const files = await adb(
+          'shell',
+          `find /data/data/${PACKAGE} -name '*.sto' -o -name '*.csto'`,
+        );
+        return `${error.message}\n${files}`;
+      }),
     );
 
     await webdriver('POST', `${session}/url`, { url: site });
@@ -203,11 +256,31 @@ async function enrollAndSign(session, run) {
       fs.readFileSync(FIXTURE, 'base64'),
     );
     console.log('after the upload:', await readDiagnostics(run));
-    await until('active sign button', 60, () => visible('signButton'));
-    await click('#signButton');
-    await until('confirmation', 30, () => visible('confirmSigning'));
-    await click('#confirmSigning');
-    await until('result', 120, () => visible('resultDialog'));
+    const sign = async () => {
+      await until('active sign button', 60, () => visible('signButton'));
+      await click('#signButton');
+      await until('confirmation', 30, () => visible('confirmSigning'));
+      await click('#confirmSigning');
+    };
+    const errorShown = () =>
+      run(`return document.querySelector('#errorDialog')?.getClientRects().length > 0`);
+    // A cancelled password returns to the form without an error window.
+    answers.cancelPassword = true;
+    await sign();
+    await until(
+      'password window',
+      60,
+      async () => answers.cancelled || (await errorShown()) || (await visible('resultDialog')),
+    );
+    await delay(4000);
+    console.log('after the cancel:', {
+      cancelled: answers.cancelled,
+      error: await errorShown(),
+      signButton: await visible('signButton'),
+    });
+    await sign();
+    await until('answer', 90, async () => (await errorShown()) || (await visible('resultDialog')));
+    await until('result', 1, () => visible('resultDialog'));
     console.log(
       'signed:',
       await run(`return {
@@ -225,7 +298,7 @@ async function enrollAndSign(session, run) {
     console.log('page:', state);
     throw error;
   } finally {
-    await stopAnswering();
+    await answers.stop();
   }
   await webdriver('GET', `${session}/screenshot`).then((image) =>
     fs.writeFileSync(path.join(outputDir, 'fox-signed.png'), Buffer.from(image, 'base64')),

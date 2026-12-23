@@ -38,6 +38,7 @@ echo "booted in $(( SECONDS - started )) s"
 "${adb}" shell 'settings put global window_animation_scale 0
 settings put global transition_animation_scale 0
 settings put global animator_duration_scale 0
+svc power stayon true
 input keyevent KEYCODE_MENU'
 # Skips the first-run screens; Chrome reads this file only as the debug app.
 "${adb}" shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line
