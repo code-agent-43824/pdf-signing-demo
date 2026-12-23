@@ -260,21 +260,27 @@ async function readDiagnostics(run) {
 }
 
 async function main() {
-  const { sessionId, capabilities } = await webdriver('POST', '/session', {
-    capabilities: {
-      alwaysMatch: {
-        'moz:firefoxOptions': {
-          androidPackage: PACKAGE,
-          androidActivity: 'org.mozilla.fenix.IntentReceiverActivity',
-          // `performancetest` is Firefox's own switch that skips the first-run
-          // screens; geckodriver clears the application data, so they come back.
-          androidIntentArguments: [
-            ...['-a', 'android.intent.action.VIEW', '-d', 'about:blank'],
-            ...['--ez', 'performancetest', 'true'],
-          ],
+  // A cold emulator sometimes starts the application too slowly for geckodriver.
+  const start = () =>
+    webdriver('POST', '/session', {
+      capabilities: {
+        alwaysMatch: {
+          'moz:firefoxOptions': {
+            androidPackage: PACKAGE,
+            androidActivity: 'org.mozilla.fenix.IntentReceiverActivity',
+            // `performancetest` is Firefox's own switch that skips the first-run
+            // screens; geckodriver clears the application data, so they come back.
+            androidIntentArguments: [
+              ...['-a', 'android.intent.action.VIEW', '-d', 'about:blank'],
+              ...['--ez', 'performancetest', 'true'],
+            ],
+          },
         },
       },
-    },
+    });
+  const { sessionId, capabilities } = await start().catch((error) => {
+    console.log(`second start: ${error.message}`);
+    return start();
   });
   const session = `/session/${sessionId}`;
   const run = (script, ...args) => webdriver('POST', `${session}/execute/sync`, { script, args });
