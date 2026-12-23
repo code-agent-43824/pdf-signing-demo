@@ -31,6 +31,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Open the site in the emulator
+        env:
+          ANDROID_APK_URL: ${{ secrets.ANDROID_APK_URL }}
         run: ./scripts/android-check.sh "${RUNNER_TEMP}/android-check"
 
       - name: Keep the screenshots

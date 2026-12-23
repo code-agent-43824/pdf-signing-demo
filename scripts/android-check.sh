@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Boots an Android emulator and opens the production site in its Chrome.
+# Boots an Android emulator and opens the production site in its Chrome, then,
+# when ANDROID_APK_URL is set, in CryptoPro Fox.
 # Needs /dev/kvm: without it Android does not stay up (docs/JOURNAL.md,
 # 2026-12-22). Usage: android-check.sh <output directory>
 set -euo pipefail
@@ -85,3 +86,34 @@ node - "${site}" <<'JS'
   process.exit(1);
 });
 JS
+
+# CryptoPro Fox. The link to its APK is a secret: neither the link nor the APK
+# may reach the public log or the artifacts, so curl reports only its status.
+if [[ -z "${ANDROID_APK_URL:-}" ]]; then
+  echo 'ANDROID_APK_URL is not set: CryptoPro Fox is not checked'
+  exit 0
+fi
+work_dir="$(mktemp -d)"
+geckodriver_pid=''
+trap 'kill "${emulator_pid}" ${geckodriver_pid:+"${geckodriver_pid}"} 2>/dev/null || true; rm -rf -- "${work_dir}"' EXIT
+curl --fail --silent --location --max-time 600 --output "${work_dir}/fox.apk" -- "${ANDROID_APK_URL}" \
+  || { echo "android-check: the APK download failed, curl exit code $?" >&2; exit 1; }
+echo "APK sha256 $(sha256sum "${work_dir}/fox.apk" | cut -d' ' -f1)"
+"${adb}" root >/dev/null
+"${adb}" wait-for-device
+"${adb}" install -g "${work_dir}/fox.apk"
+
+# As a user opens it: first-run screens and CSP dialogs show here.
+"${adb}" shell monkey -p org.mozilla.firefox_cp -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 40
+"${adb}" exec-out screencap -p >"${output_dir}/fox-first-run.png"
+"${adb}" shell pidof org.mozilla.firefox_cp >/dev/null \
+  || { echo 'android-check: CryptoPro Fox does not stay up' >&2; "${adb}" logcat -d -b crash | head -40 >&2; exit 1; }
+
+geckodriver --port 4444 >"${work_dir}/geckodriver.log" 2>&1 &
+geckodriver_pid=$!
+sleep 2
+status=0
+node "$(dirname -- "${BASH_SOURCE[0]}")/android-check-fox.js" "${site}" "${output_dir}/fox-site.png" || status=$?
+"${adb}" exec-out screencap -p >"${output_dir}/fox-screen.png"
+exit "${status}"
