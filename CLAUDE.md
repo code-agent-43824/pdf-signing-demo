@@ -129,8 +129,8 @@ The response's `verification` object is built by `createVerificationResult`;
 - Routers are factories `createXRouter(deps)` with explicit dependencies:
   unit tests pass fakes (`test/route-boundaries.test.js`), while
   `test/server-surface.test.js` starts the real `node src/server.js`.
-- Python and the PDF parser (`scripts/inspect-pdf.js`, Node, limited by data
-  size instead of address space) run only through `runIsolatedProcess`: its own
+- Python and the PDF parser (`scripts/inspect-pdf.js`, Node, which limits its
+  own memory: `limitOwnData`) run only through `runIsolatedProcess`: its own
   process group, a minimal environment, `prlimit` (mandatory when
   `NODE_ENV=production`), bounded output, the whole group killed on timeout or
   abort. Data pass through private temp directories (0700/0600). `verify-cms.py` prints its result to

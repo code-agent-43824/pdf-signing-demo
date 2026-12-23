@@ -57,13 +57,18 @@ function createLimitedCommand(command, args, limits = {}) {
     5,
     300,
   );
-  // Node reserves far more address space than it uses, so a Node worker is
-  // limited by its writable data instead.
-  const memoryLimit = limits.dataBytes ? `--data=${limits.dataBytes}` : `--as=${memoryBytes}`;
   return {
     command: PRLIMIT_PATH,
     // No core files: a worker's memory holds the user's document.
-    args: [memoryLimit, `--cpu=${cpuSeconds}`, '--nofile=128', '--core=0', '--', command, ...args],
+    args: [
+      ...(limits.addressSpace === false ? [] : [`--as=${memoryBytes}`]),
+      `--cpu=${cpuSeconds}`,
+      '--nofile=128',
+      '--core=0',
+      '--',
+      command,
+      ...args,
+    ],
   };
 }
 
@@ -194,6 +199,7 @@ function runIsolatedProcess(
 }
 
 module.exports = {
+  PRLIMIT_PATH,
   WorkerProcessError,
   createWorkerEnvironment,
   runIsolatedProcess,

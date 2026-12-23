@@ -15,7 +15,7 @@
 
 **Сделано.** Штампы на остальных страницах — только в неподписанном PDF
 (`scripts/prepare-pyhanko.py`). Разбор PDF — в `scripts/inspect-pdf.js` через
-`runIsolatedProcess` (384 МиБ данных, 5 с), отказ — `PDF_TOO_COMPLEX`.
+`runIsolatedProcess` (384 МиБ сверх стартовой памяти, 5 с), отказ — `PDF_TOO_COMPLEX`.
 Лимиты на адрес: 24 готовых файла и 48 МиБ за `SIGNING_RESULT_TTL_MS`, 24 МиБ
 памяти сессий; отказ `RESULT_LIMIT_REACHED` — в `prepare`. Общие лимиты числа
 подняты (сессии и документы — 64, результаты — 128), память и диск прежние.

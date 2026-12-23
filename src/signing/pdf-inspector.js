@@ -3,8 +3,8 @@ const { HttpError } = require('../http/validation');
 const { WorkerProcessError, runIsolatedProcess } = require('../runtime/process-runner');
 
 const INSPECT_PDF_SCRIPT_PATH = path.join(__dirname, '..', '..', 'scripts', 'inspect-pdf.js');
-// Together with the server itself this must fit into MemoryMax of
-// deploy/pdf-signing-demo.service.
+// What parsing may take on top of an idle Node process. Together with the
+// server itself this must fit into MemoryMax of deploy/pdf-signing-demo.service.
 const INSPECTOR_DATA_BYTES = 384 * 1024 * 1024;
 // No longer than other requests wait in the queue (SIGNING_QUEUE_TIMEOUT_MS).
 const INSPECTOR_TIMEOUT_MS = 5000;
@@ -25,12 +25,17 @@ async function inspectPdf(
 ) {
   let output;
   try {
-    output = await runIsolatedProcess(process.execPath, [INSPECT_PDF_SCRIPT_PATH], {
-      input: pdf,
-      signal,
-      timeoutMs,
-      limits: { dataBytes },
-    });
+    output = await runIsolatedProcess(
+      process.execPath,
+      [INSPECT_PDF_SCRIPT_PATH, String(dataBytes)],
+      {
+        input: pdf,
+        signal,
+        timeoutMs,
+        // The worker limits its own memory: see limitOwnData in its script.
+        limits: { addressSpace: false },
+      },
+    );
   } catch (error) {
     if (!exhaustedLimits(error)) throw error;
     throw new HttpError(

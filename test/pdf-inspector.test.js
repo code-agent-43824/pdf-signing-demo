@@ -61,7 +61,7 @@ test('a PDF that exhausts the inspector limits is refused, not the server', asyn
   const heavy = manyObjects(150000);
   const before = process.memoryUsage().rss;
   await Promise.all([
-    assert.rejects(inspectPdf(heavy, { dataBytes: 112 * 1024 * 1024 }), refused),
+    assert.rejects(inspectPdf(heavy, { dataBytes: 64 * 1024 * 1024 }), refused),
     assert.rejects(inspectPdf(heavy, { timeoutMs: 200 }), refused),
   ]);
   assert.ok(process.memoryUsage().rss - before < 64 * 1024 * 1024);
