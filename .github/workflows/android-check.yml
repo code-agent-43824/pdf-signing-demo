@@ -1,7 +1,8 @@
 name: Android check
 
-# Opens the site in an Android emulator and keeps the screenshots. Started by
-# hand only; it neither deploys nor reads the production secrets. The
+# Opens the site in an Android emulator, signs a fixture PDF there with a test
+# certificate and keeps the screenshots. Started by hand only; it neither
+# deploys nor reads the production secrets. The
 # repository is public, and so are the log and the artifacts of a run.
 on:
   workflow_dispatch:

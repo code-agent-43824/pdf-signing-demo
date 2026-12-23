@@ -8,7 +8,6 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-
 const { promisify } = require('node:util');
 
 const [site, outputDir] = process.argv.slice(2);

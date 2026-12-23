@@ -223,6 +223,13 @@ Firefox управлялся Selenium через geckodriver из релизов
 рвать соединения с production: ресурс тогда приходит 502 `text/plain` —
 повторить загрузку.
 
+## Android
+
+КриптоФокс проверяется не в контейнере, а в GitHub Actions: ручной запуск
+`.github/workflows/android-check.yml`. Ему нужен секрет `ANDROID_APK_URL` с
+прямой ссылкой на APK. Что делает прогон — в `scripts/android-check.sh` и
+`scripts/android-check-fox.js`; практика — в `docs/JOURNAL.md`, 23.12.
+
 ## 3. Итог и записи
 
 - По каждому сценарию: прошёл или нет, на чём упал, путь к скриншоту в
