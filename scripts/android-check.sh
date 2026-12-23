@@ -47,13 +47,13 @@ dumpsys package com.android.chrome | grep -m1 versionName
 getprop ro.product.cpu.abilist'
 
 "${adb}" shell am start -W -a android.intent.action.VIEW -d "${site}" com.android.chrome
-sleep 25
-"${adb}" exec-out screencap -p >"${output_dir}/site.png"
 
-# Chrome gives uiautomator no page text, so the page itself is asked.
+# Chrome gives uiautomator no page text, so the page itself is asked, until it
+# is loaded: a cold emulator takes from seconds to over half a minute.
 "${adb}" forward tcp:9222 localabstract:chrome_devtools_remote
-node - "${site}" <<'JS'
-(async () => {
+site_status=0
+node - "${site}" <<'JS' || site_status=$?
+async function readPage() {
   const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
   const page = targets.find((target) => target.type === 'page' && target.url === process.argv[2]);
   if (!page) throw new Error('the site is not open');
@@ -79,13 +79,28 @@ node - "${site}" <<'JS'
   });
   socket.close();
   const facts = JSON.parse(answer.result.result.value);
-  console.log(facts);
   if (!facts.heading?.startsWith('Подпишите документ')) throw new Error('the heading is missing');
+  return facts;
+}
+
+(async () => {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    try {
+      console.log(await readPage());
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
 })().catch((error) => {
   console.error(`android-check: ${error.message}`);
   process.exit(1);
 });
 JS
+"${adb}" exec-out screencap -p >"${output_dir}/site.png"
+(( site_status == 0 )) || exit "${site_status}"
 
 # CryptoPro Fox. The link to its APK is a secret: neither the link nor the APK
 # may reach the public log or the artifacts, so curl reports only its status.
