@@ -32,6 +32,22 @@ async function webdriver(method, endpoint, body) {
 const adb = async (...args) =>
   (await promisify(execFile)(ADB, args, { encoding: 'buffer', maxBuffer: 2 ** 26 })).stdout;
 
+async function readWindow() {
+  const dump = (await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null')).toString();
+  const attribute = (node, name) => node.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? '';
+  return [...dump.matchAll(/<node (?:"[^"]*"|[^">])*>/g)]
+    .map(([node]) => ({
+      text: attribute(node, 'text'),
+      type: attribute(node, 'class').split('.').pop(),
+      enabled: attribute(node, 'enabled') === 'true',
+      bounds: (attribute(node, 'bounds').match(/-?\d+/g) ?? []).map(Number),
+    }))
+    .filter(({ bounds }) => bounds.length === 4);
+}
+
+const tap = ({ bounds: [left, top, right, bottom] }) =>
+  `input tap ${(left + right) >> 1} ${(top + bottom) >> 1}`;
+
 // The CSP asks for random input, passwords and consent in Android windows of
 // its own, which geckodriver does not see. Answers them until stopped: agrees,
 // types the container password, unless told to cancel it, and feeds the random
@@ -50,16 +66,7 @@ function answerCspDialogs() {
       shown = '';
       return;
     }
-    const dump = (await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null')).toString();
-    const attribute = (node, name) => node.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? '';
-    const nodes = [...dump.matchAll(/<node (?:"[^"]*"|[^">])*>/g)].map(([node]) => ({
-      text: attribute(node, 'text'),
-      type: attribute(node, 'class').split('.').pop(),
-      enabled: attribute(node, 'enabled') === 'true',
-      bounds: (attribute(node, 'bounds').match(/-?\d+/g) ?? []).map(Number),
-    }));
-    if (nodes.some(({ type, bounds }) => !type || bounds.length !== 4))
-      console.log('unusual window:', dump.slice(0, 3000));
+    const nodes = await readWindow();
     const texts = nodes.filter(({ text }) => text).map(({ type, text }) => `${type}: ${text}`);
     if (texts.join() !== shown) {
       shown = texts.join();
@@ -73,8 +80,6 @@ function answerCspDialogs() {
         await adb('exec-out', 'screencap', '-p'),
       );
     }
-    const tap = ({ bounds: [left, top_, right, bottom] }) =>
-      `input tap ${(left + right) >> 1} ${(top_ + bottom) >> 1}`;
     const button = (label) =>
       nodes.find(({ type, text, enabled }) => type === 'Button' && enabled && label.test(text));
     const fields = nodes.filter(({ type }) => type === 'EditText');
@@ -297,13 +302,32 @@ async function enrollAndSign(session, run) {
   await webdriver('GET', `${session}/screenshot`).then((image) =>
     fs.writeFileSync(path.join(outputDir, 'fox-signed.png'), Buffer.from(image, 'base64')),
   );
-  if (await visible('resultShareButton')) {
-    await click('#resultShareButton');
-    await delay(6000);
-    fs.writeFileSync(
-      path.join(outputDir, 'fox-share.png'),
-      await adb('exec-out', 'screencap', '-p'),
-    );
+  console.log(
+    'canShare:',
+    await run(`return typeof navigator.canShare === 'function'
+      && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] })`),
+  );
+  if (await visible('resultShareButton')) return;
+  await click('#resultDownloadButton');
+  await delay(5000);
+  fs.writeFileSync(
+    path.join(outputDir, 'fox-download.png'),
+    await adb('exec-out', 'screencap', '-p'),
+  );
+  const confirm = (await readWindow()).find(({ text }) => /^(download|скачать)$/i.test(text));
+  if (confirm) await adb('shell', tap(confirm));
+  await delay(8000);
+  fs.writeFileSync(
+    path.join(outputDir, 'fox-downloaded.png'),
+    await adb('exec-out', 'screencap', '-p'),
+  );
+  const listing = (await adb('shell', 'ls /sdcard/Download/*.pdf 2>/dev/null || true')).toString();
+  const files = listing.trim().split('\n').filter(Boolean);
+  if (files.length === 0) throw new Error('the signed PDF was not saved');
+  for (const file of files) {
+    const pdf = (await adb('exec-out', `cat '${file}'`)).toString('latin1');
+    const byteRanges = pdf.match(/\/ByteRange/g)?.length ?? 0;
+    console.log('downloaded:', { file, bytes: pdf.length, header: pdf.slice(0, 8), byteRanges });
   }
 }
 
