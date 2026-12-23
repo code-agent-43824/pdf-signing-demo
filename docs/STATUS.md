@@ -191,10 +191,10 @@
   но повторный запрос API с Watson не установил TLS из-за уже наблюдаемой
   перемежающейся потери TCP handshake.
 - **CAdES-BES (`docs/CADES_BES_PLAN.md`).** Вердикт spike — `VALIDATED`
-  (23.12), панель ещё не убрана. Рутокен пройден 03.10: панель на production с реальным Rutoken
-  ECP дала attached и detached CMS, обе прошли `analyze.py --partial`
+  (23.12), панель из кода убрана. Рутокен пройден 03.10: панель на
+  production с реальным Rutoken ECP дала attached и detached CMS, обе прошли `analyze.py --partial`
   (README spike). CryptoPro пройден 23.12 в контейнере.
-  Проверка runner и анализатора идёт в `npm test` и CI.
+  Проверка анализатора идёт в `npm test` и CI.
 - **Где остановилась работа.** P3 выпущен; P0 и три безопасных среза P1 выпущены, PAdES
   `/M` также развёрнут; реальный provider gate для P0/P1
   не завершён, CMS `signing-time` отложен. e2e 03.12 нашёл одну причину

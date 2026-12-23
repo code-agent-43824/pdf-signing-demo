@@ -1922,34 +1922,6 @@ input:focus-visible + .position-cell {
   cursor: default;
 }
 
-/* CAdES-BES provider spike (?spike=cades-bes) */
-
-body.has-spike,
-body.has-spike .app-shell,
-body.has-spike .workspace {
-  height: auto;
-  overflow: visible;
-}
-html:has(body.has-spike) {
-  height: auto;
-  overflow: auto;
-}
-body.has-spike .layout {
-  flex: none;
-  height: 860px;
-}
-.panel {
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  font-size: 14px;
-}
-.spike-panel {
-  display: grid;
-  gap: 12px;
-}
-
 /* Animations */
 
 @keyframes spin {

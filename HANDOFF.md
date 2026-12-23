@@ -11,7 +11,5 @@
   `docs/WORKLOG.md`, 23.12). Владелец освобождает место, затем
   `gh api -X POST repos/code-agent-43824/pdf-signing-demo/actions/runs/51229212207/rerun-failed-jobs`
   и обычная проверка после деплоя.
-- **Панель spike.** Вердикт `VALIDATED` получен; удалить `public/spikes/`,
-  запуск в `public/app.js` и тесты панели (`docs/PLAN.md`).
 
 Production — релиз `336ae7c` (`docs/STATUS.md`).

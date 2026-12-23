@@ -41,8 +41,6 @@ const state = {
   document: null,
   uploadingName: null,
   signed: false,
-  // ?spike=cades-bes signs test bytes: the certificate steps work without a PDF.
-  spike: false,
   sourceUrl: null,
   previewUrl: null,
   defaultStampConfig: null,
@@ -778,7 +776,7 @@ function updatePrimaryActionState() {
   const button = byId('signButton');
   if (!button) return;
   const locked = signingWorkflow.active || state.signed;
-  const hasDocument = Boolean(state.document) || state.spike;
+  const hasDocument = Boolean(state.document);
   setStepState('pluginStep', { active: hasDocument, locked });
   setStepState('certificateStep', {
     active: hasDocument && state.pluginReady,
@@ -2388,51 +2386,6 @@ byId('stampSettingsButton').addEventListener('click', async () => {
   }
 });
 
-// The CAdES-BES provider spike (spikes/001-cades-bes-provider-capability/)
-// runs from this page only when asked for with ?spike=cades-bes.
-const CADES_BES_SPIKE_SCRIPTS = ['./spikes/cades-bes-runner.js', './spikes/cades-bes-panel.js'];
-
-function loadSpikeScript(src) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.addEventListener('load', () => resolve(), { once: true });
-    script.addEventListener('error', () => reject(new Error(`Не удалось загрузить ${src}.`)), {
-      once: true,
-    });
-    document.head.appendChild(script);
-  });
-}
-
-async function startCadesBesSpikeOnRequest() {
-  if (new URLSearchParams(window.location.search).get('spike') !== 'cades-bes') return;
-  for (const src of CADES_BES_SPIKE_SCRIPTS) await loadSpikeScript(src);
-  const runner = window.PdfSigningCadesBesSpike.createRunner({
-    ensureRutokenLogin,
-    getContext: () => ({
-      certificate: state.selectedCertificate,
-      client: getActiveProviderState()?.client || null,
-      mode: state.activeCryptoStack,
-    }),
-    rutokenAlgorithm: (certificate) => rutokenAdapter.assertSupportedAlgorithm(certificate),
-    withBusy: (message, task) => withOperationalCryptoBusyOverlay(message, task),
-  });
-  // The panel needs room below the two panels, so the page scrolls.
-  document.body.classList.add('has-spike');
-  state.spike = true;
-  updatePrimaryActionState();
-  window.PdfSigningCadesBesSpikePanel.mount(document, {
-    anchor: document.querySelector('.layout'),
-    describeError: describeCryptoError,
-    getProviderLabel: () => getCryptoStackLabel(),
-    runner,
-  });
-}
-
 boot().catch((error) => {
   showError('Страница не загрузилась', error.message);
-});
-
-startCadesBesSpikeOnRequest().catch((error) => {
-  showError('Панель проверки CAdES-BES не загрузилась', error.message);
 });

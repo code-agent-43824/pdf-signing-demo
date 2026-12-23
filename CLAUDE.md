@@ -169,9 +169,6 @@ The response's `verification` object is built by `createVerificationResult`;
   schema in `src/http/validation.js`) before the preview, the signing and the
   occupied-position check, while the editor shows and saves the unscaled
   config. A position preset (`placement.js`) never resizes the stamp.
-- `public/spikes/` (the CAdES-BES provider spike) loads only for
-  `?spike=cades-bes` (`startCadesBesSpikeOnRequest`);
-  `test/cades-bes-spike.test.js` covers it with the spike's analyzer.
 
 ### Pitfalls
 
@@ -195,9 +192,9 @@ The response's `verification` object is built by `createVerificationResult`;
   real CryptoPro and Rutoken browser stacks in a cloud container (CryptoPro
   test CA, a SoftHSM-based fake Rutoken) and what such a run does not prove.
 - `docs/CADES_BES_PLAN.md` — the plan for a separate CAdES-BES
-  attached/detached signing mode; its provider spike is in
-  `spikes/001-cades-bes-provider-capability/` (browser part in
-  `public/spikes/`).
+  attached/detached signing mode; its provider spike (verdict, analyzer and
+  fixture) is in `spikes/001-cades-bes-provider-capability/`, the analyzer's
+  test in `test/cades-bes-spike.test.js`.
 
 ## Invariants
 
@@ -266,11 +263,10 @@ The response's `verification` object is built by `createVerificationResult`;
   retry signing without preparing again, while replay after success is blocked
   (`docs/REMEDIATION_PLAN.md` §5.2).
 - **Spike code stays out of the production adapters.** Provider calls are
-  rewritten normally once the spike verdict is `VALIDATED`
-  (`spikes/001-cades-bes-provider-capability/README.md`). By the owner's
-  decision (2026-09-29) the spike runs from the production page behind
-  `?spike=cades-bes`, because a developer-console run proved too hard for a
-  manual check; the panel is removed after the verdict.
+  written anew from the contract in the spike's README
+  (`spikes/001-cades-bes-provider-capability/README.md`), not restored from
+  the page panel that ran the spike: it was removed after the verdict, by the
+  owner's decision (2026-12-23).
 - **`requirements.constraints.txt` pins the transitive closure,** so CI and
   production Pythons resolve the same versions (see its header).
 - **`pip-audit` ignores one Pillow advisory.** Owner decision (2026-12-22):
@@ -334,5 +330,4 @@ needs `npm run sbom:generate`.
 Real signing with the CryptoPro and Rutoken plugins needs the owner's browser,
 tokens and certificates; the provider tests (`test/frontend-modules.test.js`)
 only exercise fakes. Vendor script updates require that check
-(`docs/VENDOR_ASSETS.md`, update procedure step 5), and so does the CAdES-BES
-provider spike (its README).
+(`docs/VENDOR_ASSETS.md`, update procedure step 5).
