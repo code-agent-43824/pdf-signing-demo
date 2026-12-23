@@ -112,7 +112,7 @@ fi
 work_dir="$(mktemp -d)"
 geckodriver_pid=''
 trap 'kill "${emulator_pid}" ${geckodriver_pid:+"${geckodriver_pid}"} 2>/dev/null || true; rm -rf -- "${work_dir}"' EXIT
-curl --fail --silent --location --max-time 600 --output "${work_dir}/fox.apk" -- "${ANDROID_APK_URL}" \
+curl --fail --silent --location --speed-limit 200000 --speed-time 30 --retry 3 --retry-all-errors --output "${work_dir}/fox.apk" -- "${ANDROID_APK_URL}" \
   || { echo "android-check: the APK download failed, curl exit code $?" >&2; exit 1; }
 echo "APK sha256 $(sha256sum "${work_dir}/fox.apk" | cut -d' ' -f1)"
 "${adb}" root >/dev/null
