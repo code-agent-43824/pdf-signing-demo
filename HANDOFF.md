@@ -8,4 +8,4 @@
   работает. Дальше: владелец кладёт ссылку на APK в секрет
   `ANDROID_APK_URL`; скрипт `scripts/android-check.sh` научить ставить APK.
 
-Production — релиз `93052d9` (`docs/STATUS.md`).
+Production — релиз `e6ff35c` (`docs/STATUS.md`).
