@@ -82,12 +82,17 @@ function answerCspDialogs() {
       await adb('shell', `input tap ${(left + right) >> 1} ${(top_ + bottom) >> 1}`);
       return;
     }
+    const progress = shown.match(/: (\d+)%/);
+    if (!progress) return;
+    // A tap and a swipe add under 6 %. Not one touch more than needed: past
+    // 100 % it lands beside the next window, and that cancels the operation.
+    const touches = Math.max(1, Math.floor((100 - Number(progress[1])) / 6));
     const point = () =>
       `${150 + Math.floor(Math.random() * 780)} ${700 + Math.floor(Math.random() * 900)}`;
     await adb(
       'shell',
       Array.from(
-        { length: 10 },
+        { length: touches },
         () => `input tap ${point()}; input swipe ${point()} ${point()} 60`,
       ).join('; '),
     );
