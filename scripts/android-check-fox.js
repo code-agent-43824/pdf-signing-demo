@@ -19,6 +19,25 @@ async function webdriver(method, path, body) {
   return value;
 }
 
+async function readDiagnostics(run) {
+  await run(`document.querySelector('[data-plugin-option="cryptopro"] .plugin-choice').click()`);
+  // The plug-in may still be starting: read the final state, not the first.
+  let facts;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    await delay(2000);
+    facts = await run(`return {
+      diagnostics: document.getElementById('cryptoproDiagnostics').textContent.replace(/\\s+/g, ' ').trim(),
+      error: document.querySelector('[data-plugin-error="cryptopro"]').textContent.trim(),
+      certificates: document.getElementById('certificateCountHint').textContent.trim(),
+      width: innerWidth,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      userAgent: navigator.userAgent,
+    }`);
+    if (!facts.diagnostics.includes('Проверка…')) break;
+  }
+  return facts;
+}
+
 async function main() {
   const { sessionId, capabilities } = await webdriver('POST', '/session', {
     capabilities: {
@@ -26,7 +45,12 @@ async function main() {
         'moz:firefoxOptions': {
           androidPackage: PACKAGE,
           androidActivity: 'org.mozilla.fenix.IntentReceiverActivity',
-          androidIntentArguments: ['-a', 'android.intent.action.VIEW', '-d', 'about:blank'],
+          // `performancetest` is Firefox's own switch that skips the first-run
+          // screens; geckodriver clears the application data, so they come back.
+          androidIntentArguments: [
+            ...['-a', 'android.intent.action.VIEW', '-d', 'about:blank'],
+            ...['--ez', 'performancetest', 'true'],
+          ],
         },
       },
     },
@@ -35,22 +59,14 @@ async function main() {
   const run = (script) => webdriver('POST', `${session}/execute/sync`, { script, args: [] });
   try {
     console.log(`engine: ${capabilities.browserName} ${capabilities.browserVersion}`);
-    await webdriver('POST', `${session}/url`, { url: site });
-    await run(`document.querySelector('[data-plugin-option="cryptopro"] .plugin-choice').click()`);
-    // The plug-in may still be starting: read the final state, not the first.
-    let facts;
-    for (let attempt = 0; attempt < 30; attempt += 1) {
-      await delay(2000);
-      facts = await run(`return {
-        diagnostics: document.getElementById('cryptoproDiagnostics').textContent.replace(/\\s+/g, ' ').trim(),
-        error: document.querySelector('[data-plugin-error="cryptopro"]').textContent.trim(),
-        width: innerWidth,
-        overflow: document.documentElement.scrollWidth - innerWidth,
-        userAgent: navigator.userAgent,
-      }`);
-      if (!facts.diagnostics.includes('Проверка…')) break;
+    // The built-in extension may attach only after the first page.
+    for (let load = 1; load <= 3; load += 1) {
+      await delay(10_000);
+      await webdriver('POST', `${session}/url`, { url: site });
+      const facts = await readDiagnostics(run);
+      console.log(`load ${load}:`, facts);
+      if (!facts.diagnostics.includes('Не найдено')) break;
     }
-    console.log(facts);
   } finally {
     const image = await webdriver('GET', `${session}/screenshot`);
     fs.writeFileSync(screenshotPath, Buffer.from(image, 'base64'));
