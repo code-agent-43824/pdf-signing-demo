@@ -148,6 +148,7 @@ function createObservabilityMetrics({ now = Date.now } = {}) {
       '# TYPE pdf_signing_results gauge',
       metricLine('pdf_signing_results', { state: 'stored' }, resultStats.count),
       metricLine('pdf_signing_results', { state: 'pending' }, resultStats.pendingCount),
+      metricLine('pdf_signing_results', { state: 'limit' }, resultStats.maxResults),
       '# HELP pdf_signing_result_disk_bytes Result storage usage and limit.',
       '# TYPE pdf_signing_result_disk_bytes gauge',
       metricLine('pdf_signing_result_disk_bytes', { kind: 'used' }, resultStats.diskBytes),

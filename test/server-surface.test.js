@@ -1088,7 +1088,9 @@ test('liveness and readiness are available only through the production base path
   assert.equal(ready.storage.sessions.maxSessions, 128);
   assert.equal(ready.storage.sessions.maxSessionsPerOwner, 3);
   assert.equal(ready.storage.sessions.maxMemoryBytes, 256 * 1024 * 1024);
-  assert.equal(ready.storage.results.maxResults, 32);
+  assert.equal(ready.storage.sessions.maxMemoryBytesPerOwner, 24 * 1024 * 1024);
+  assert.equal(ready.storage.results.maxResults, 128);
+  assert.equal(ready.storage.results.maxResultsPerOwner, 24);
   assert.equal(ready.storage.results.maxDiskBytes, 128 * 1024 * 1024);
 
   const rootHealth = await fetch(new URL('/health', baseUrl));

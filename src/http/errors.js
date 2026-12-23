@@ -41,6 +41,13 @@ function createOperationError(error) {
         'Для этого адреса уже создано слишком много активных сессий.',
       );
     }
+    if (error.code === 'RESULT_OWNER_LIMIT') {
+      return new HttpError(
+        429,
+        'RESULT_LIMIT_REACHED',
+        'С этого адреса за короткое время подписано слишком много документов. Повторите попытку через несколько минут.',
+      );
+    }
     return new HttpError(
       503,
       'STORAGE_CAPACITY_REACHED',

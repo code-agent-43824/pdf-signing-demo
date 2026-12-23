@@ -117,6 +117,87 @@ test('a document store keeps the newest uploads of an owner', () => {
   assert.equal(store.stats().expired, 1);
 });
 
+test('an owner cannot take the whole session memory', () => {
+  let timestamp = 1000;
+  const store = createSessionStore({
+    ttlMs: 1000,
+    maxSessions: 8,
+    maxSessionsPerOwner: 3,
+    maxMemoryBytes: 16,
+    maxMemoryBytesPerOwner: 8,
+    evictOldestPerOwner: true,
+    now: () => timestamp,
+  });
+  const ids = [];
+  for (let index = 0; index < 3; index += 1) {
+    ids.push(store.create({ pdf: Buffer.alloc(4) }, 'owner-a'));
+    timestamp += 1;
+  }
+  assert.equal(store.getPrepared(ids[0]), null);
+  assert.ok(store.getPrepared(ids[1]) && store.getPrepared(ids[2]));
+  assert.ok(store.create({ pdf: Buffer.alloc(8) }, 'owner-b'));
+  assert.throws(
+    () => store.create({ pdf: Buffer.alloc(9) }, 'owner-a'),
+    (error) => error instanceof StorageLimitError && error.code === 'SESSION_MEMORY_LIMIT',
+  );
+  assert.ok(store.getPrepared(ids[2]), 'an impossible entry evicts nothing');
+});
+
+test('a full document store replaces the least recently used document', () => {
+  let timestamp = 1000;
+  const store = createSessionStore({
+    ttlMs: 1000,
+    maxSessions: 2,
+    maxSessionsPerOwner: 2,
+    maxMemoryBytes: 8,
+    evictOldestPerOwner: true,
+    evictLeastRecentlyUsed: true,
+    now: () => timestamp,
+  });
+  const first = store.create({ pdf: Buffer.alloc(2) }, 'owner-a');
+  timestamp += 1;
+  const second = store.create({ pdf: Buffer.alloc(2) }, 'owner-b');
+  timestamp += 1;
+  assert.ok(store.getPrepared(first));
+  timestamp += 1;
+  const third = store.create({ pdf: Buffer.alloc(2) }, 'owner-c');
+  assert.equal(store.getPrepared(second), null, 'the document nobody used is replaced');
+  assert.ok(store.getPrepared(first) && store.getPrepared(third));
+
+  store.create({ pdf: Buffer.alloc(8) }, 'owner-d');
+  assert.equal(store.stats().prepared, 1, 'a large document frees as much memory as it needs');
+  assert.equal(store.stats().memoryBytes, 8);
+});
+
+test('the result limits of an owner are asked before signing and leave room for others', async () => {
+  let timestamp = 1000;
+  const store = createResultStore({
+    resultsDir: makeTempDir(),
+    ttlMs: 100,
+    maxResults: 4,
+    maxResultsPerOwner: 2,
+    maxDiskBytes: 32,
+    maxDiskBytesPerOwner: 10,
+    now: () => timestamp,
+  });
+  const ownerLimit = (error) =>
+    error instanceof StorageLimitError && error.code === 'RESULT_OWNER_LIMIT';
+  await store.assertCapacity('owner-a', 10);
+  await assert.rejects(store.assertCapacity('owner-a', 11), ownerLimit);
+  await store.save(Buffer.alloc(6), 'a.pdf', 'owner-a');
+  await assert.rejects(store.assertCapacity('owner-a', 5), ownerLimit);
+  await store.save(Buffer.alloc(1), 'a.pdf', 'owner-a');
+  await assert.rejects(store.assertCapacity('owner-a', 1), ownerLimit);
+  await store.assertCapacity('owner-b', 10);
+  // A session opened before the limit was reached can still be completed.
+  const signed = await store.save(Buffer.alloc(1), 'a.pdf', 'owner-a');
+  assert.ok(store.resolve(signed.downloadToken));
+
+  timestamp += 101;
+  await store.assertCapacity('owner-a', 10);
+  store.close();
+});
+
 test('result capabilities are reusable until expiry and cleanup removes files', async () => {
   let timestamp = 5000;
   const resultsDir = makeTempDir();
@@ -149,7 +230,9 @@ test('result capabilities are reusable until expiry and cleanup removes files', 
     pendingCount: 0,
     pendingBytes: 0,
     maxResults: 2,
+    maxResultsPerOwner: 2,
     maxDiskBytes: 16,
+    maxDiskBytesPerOwner: 16,
   });
 });
 

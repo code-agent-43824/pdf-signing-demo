@@ -52,11 +52,17 @@ const storageCleanupIntervalMs = positiveInteger(
 const sessions = createSessionStore({
   ttlMs: sessionTtlMs,
   tombstoneTtlMs: sessionTtlMs,
-  maxSessions: positiveInteger(process.env.SIGNING_MAX_SESSIONS, 16, 1, 256),
+  maxSessions: positiveInteger(process.env.SIGNING_MAX_SESSIONS, 64, 1, 256),
   maxSessionsPerOwner: positiveInteger(process.env.SIGNING_MAX_SESSIONS_PER_IP, 3, 1, 32),
   maxMemoryBytes: positiveInteger(
     process.env.SIGNING_SESSION_MEMORY_BYTES,
     64 * 1024 * 1024,
+    1024 * 1024,
+    1024 * 1024 * 1024,
+  ),
+  maxMemoryBytesPerOwner: positiveInteger(
+    process.env.SIGNING_SESSION_MEMORY_BYTES_PER_IP,
+    24 * 1024 * 1024,
     1024 * 1024,
     1024 * 1024 * 1024,
   ),
@@ -65,7 +71,8 @@ const sessions = createSessionStore({
   evictOldestPerOwner: true,
 });
 // Uploaded PDFs kept for previews and signing. The browser uploads again
-// when its document has expired or was evicted by a newer upload.
+// when its document has expired or was evicted by a newer upload, its own or
+// another user's.
 const documentTtlMs = positiveInteger(
   process.env.DOCUMENT_TTL_MS,
   20 * 60 * 1000,
@@ -75,7 +82,7 @@ const documentTtlMs = positiveInteger(
 const documents = createSessionStore({
   ttlMs: documentTtlMs,
   tombstoneTtlMs: documentTtlMs,
-  maxSessions: positiveInteger(process.env.DOCUMENT_MAX_COUNT, 16, 1, 256),
+  maxSessions: positiveInteger(process.env.DOCUMENT_MAX_COUNT, 64, 1, 256),
   maxSessionsPerOwner: positiveInteger(process.env.DOCUMENT_MAX_PER_IP, 3, 1, 32),
   maxMemoryBytes: positiveInteger(
     process.env.DOCUMENT_MEMORY_BYTES,
@@ -84,14 +91,22 @@ const documents = createSessionStore({
     1024 * 1024 * 1024,
   ),
   evictOldestPerOwner: true,
+  evictLeastRecentlyUsed: true,
 });
 const results = createResultStore({
   resultsDir,
   ttlMs: resultTtlMs,
-  maxResults: positiveInteger(process.env.SIGNING_MAX_RESULTS, 32, 1, 256),
+  maxResults: positiveInteger(process.env.SIGNING_MAX_RESULTS, 128, 1, 256),
+  maxResultsPerOwner: positiveInteger(process.env.SIGNING_MAX_RESULTS_PER_IP, 24, 1, 256),
   maxDiskBytes: positiveInteger(
     process.env.SIGNING_RESULT_DISK_BYTES,
     128 * 1024 * 1024,
+    1024 * 1024,
+    2 * 1024 * 1024 * 1024,
+  ),
+  maxDiskBytesPerOwner: positiveInteger(
+    process.env.SIGNING_RESULT_DISK_BYTES_PER_IP,
+    48 * 1024 * 1024,
     1024 * 1024,
     2 * 1024 * 1024 * 1024,
   ),

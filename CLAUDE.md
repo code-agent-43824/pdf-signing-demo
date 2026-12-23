@@ -89,10 +89,12 @@ is left out on purpose: read the repository.
 
 One signature crosses the browser, four routes and the Python workers.
 
-0. Choosing a PDF uploads it → `POST /api/sign/document`: `validatePdfBuffer`,
-   then `describePdfDocument` (`src/signing/document-facts.js`: page sizes,
-   visible signature fields); the PDF waits in the `documents` store
-   (`createSessionStore` with `evictOldestPerOwner`, `src/server.js`). Each
+0. Choosing a PDF uploads it → `POST /api/sign/document`: `inspectPdf`
+   (`src/signing/pdf-inspector.js`) runs `validatePdfBuffer` and
+   `describePdfDocument` in a worker process (page sizes, visible signature
+   fields); the PDF waits in the `documents` store (`createSessionStore`,
+   `src/server.js`), which may evict it at any time: the page uploads it again
+   on `DOCUMENT_NOT_FOUND` (`withStoredDocument` in `app.js`). Each
    stamp change asks `POST /api/sign/preview`: the same `createPreparedPdf` as
    `prepare`, answered as the PDF itself, with no session.
 1. The user picks a certificate, confirms the document name, its SHA-256 and
@@ -103,7 +105,7 @@ One signature crosses the browser, four routes and the Python workers.
    `localTime` (`build_signing_context` in `scripts/prepare-pyhanko.py`).
 2. `prepare` (`src/routes/signing.js`), inside `OperationQueue.run`:
    `inspectCertificate` (stamp data come from the certificate, never from the
-   client) → `validatePdfBuffer` → `stampConfiguration.toServer` →
+   client) → `inspectPdf` (for a `pdfBase64`) → `stampConfiguration.toServer` →
    `createPreparedPdf` (incremental update, stamp, signature placeholder). The
    in-memory session keeps the exact `/ByteRange` bytes and the certificate
    SHA-256.
@@ -127,10 +129,11 @@ The response's `verification` object is built by `createVerificationResult`;
 - Routers are factories `createXRouter(deps)` with explicit dependencies:
   unit tests pass fakes (`test/route-boundaries.test.js`), while
   `test/server-surface.test.js` starts the real `node src/server.js`.
-- Python runs only through `runIsolatedProcess`: its own process group, a
-  minimal environment, `prlimit` (mandatory when `NODE_ENV=production`),
-  bounded output, the whole group killed on timeout or abort. Data pass through
-  private temp directories (0700/0600). `verify-cms.py` prints its result to
+- Python and the PDF parser (`scripts/inspect-pdf.js`, Node, limited by data
+  size instead of address space) run only through `runIsolatedProcess`: its own
+  process group, a minimal environment, `prlimit` (mandatory when
+  `NODE_ENV=production`), bounded output, the whole group killed on timeout or
+  abort. Data pass through private temp directories (0700/0600). `verify-cms.py` prints its result to
   stdout and `{"ok": false, "code": ...}` to stderr on failure.
 - Errors: throw `HttpError(status, code, publicMessage, details, reason)`.
   `createOperationError` maps queue, worker and storage errors to public codes;
@@ -148,6 +151,9 @@ The response's `verification` object is built by `createVerificationResult`;
   IDs, `FONT_ID_PATTERN`, mapped in `src/stamp/configuration.js`),
   `scripts/prepare-pyhanko.py` (`DEFAULT_CONFIG` and rendering), and the stamp
   editor in `public/app.js` and `public/modules/stamp-config.js`.
+- Storage limits are per address and in total. The result limits are checked in
+  `prepare` (`results.assertCapacity`), so the refusal comes before the user
+  signs; `complete` repeats only the total ones.
 
 ### Frontend
 
@@ -199,6 +205,8 @@ The response's `verification` object is built by `createVerificationResult`;
 ## Invariants
 
 - A PDF is only ever updated incrementally: existing signatures must stay valid.
+  So a signed PDF gets a stamp only in the new signature field, whatever pages
+  the stamp config selects.
 - `/ByteRange` matches exactly the bytes handed to the crypto provider, and only
   a CMS the server has verified is embedded.
 - The UI and the API never claim a qualified signature (see below).

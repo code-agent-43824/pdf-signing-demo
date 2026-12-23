@@ -62,7 +62,12 @@ function evaluate(snapshot, previous = {}) {
     metric(metrics, 'pdf_signing_result_disk_bytes', { kind: 'used' })
     + metric(metrics, 'pdf_signing_result_disk_bytes', { kind: 'pending' });
   const resultLimit = metric(metrics, 'pdf_signing_result_disk_bytes', { kind: 'limit' });
-  if (resultLimit > 0 && resultUsed / resultLimit >= 0.8) {
+  const resultCount = metric(metrics, 'pdf_signing_results', { state: 'stored' });
+  const resultCountLimit = metric(metrics, 'pdf_signing_results', { state: 'limit' });
+  if (
+    (resultLimit > 0 && resultUsed / resultLimit >= 0.8)
+    || (resultCountLimit > 0 && resultCount / resultCountLimit >= 0.8)
+  ) {
     persistent.push('result_storage_high');
   }
 

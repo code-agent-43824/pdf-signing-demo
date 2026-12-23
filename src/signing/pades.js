@@ -23,6 +23,13 @@ function findLastByteRange(pdf) {
   return last.slice(1).map((value) => Number(value));
 }
 
+function signedContent({ preparedPdf, byteRange }) {
+  return Buffer.concat([
+    preparedPdf.subarray(0, byteRange[1]),
+    preparedPdf.subarray(byteRange[2], byteRange[2] + byteRange[3]),
+  ]);
+}
+
 async function createPreparedPdfWithPyhanko({
   source,
   signer,
@@ -69,14 +76,10 @@ async function createPreparedPdfWithPyhanko({
     const preparedPdf = await fsp.readFile(outputPath);
     const byteRange = findLastByteRange(preparedPdf);
     const placeholderLength = byteRange[2] - byteRange[1] - 2;
-    const contentToSign = Buffer.concat([
-      preparedPdf.slice(0, byteRange[1]),
-      preparedPdf.slice(byteRange[2], byteRange[2] + byteRange[3]),
-    ]);
 
     return {
       preparedPdf,
-      contentToSign,
+      contentToSign: signedContent({ preparedPdf, byteRange }),
       byteRange,
       placeholderLength,
       placeholderPos: byteRange[1],
@@ -129,5 +132,6 @@ function embedCmsSignature({ preparedPdf, byteRange, cmsBase64, placeholderLengt
 module.exports = {
   createPreparedPdf,
   embedCmsSignature,
+  signedContent,
   DEFAULT_SIGNATURE_LENGTH,
 };

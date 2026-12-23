@@ -26,19 +26,24 @@ function createSessionStore({
   maxSessions,
   maxSessionsPerOwner,
   maxMemoryBytes,
+  maxMemoryBytesPerOwner = maxMemoryBytes,
   evictOldestPerOwner = false,
+  evictLeastRecentlyUsed = false,
   now = Date.now,
 }) {
   const sessions = new Map();
-  const ownerCounts = new Map();
+  const owners = new Map();
   let memoryBytes = 0;
+  let preparedCount = 0;
 
   function releasePrepared(session) {
     if (session.state !== 'prepared') return;
     memoryBytes -= session.memoryBytes;
-    const ownerCount = ownerCounts.get(session.ownerKey) || 0;
-    if (ownerCount <= 1) ownerCounts.delete(session.ownerKey);
-    else ownerCounts.set(session.ownerKey, ownerCount - 1);
+    preparedCount -= 1;
+    const owner = owners.get(session.ownerKey);
+    owner.count -= 1;
+    owner.memoryBytes -= session.memoryBytes;
+    if (owner.count === 0) owners.delete(session.ownerKey);
     delete session.payload;
     delete session.ownerKey;
     delete session.memoryBytes;
@@ -58,6 +63,15 @@ function createSessionStore({
 
   // With evictOldestPerOwner the store keeps the newest entries of an owner:
   // a new one expires the owner's oldest instead of failing.
+  function ownerIsFull(ownerKey, payloadBytes) {
+    const owner = owners.get(ownerKey);
+    return Boolean(
+      owner
+        && (owner.count >= maxSessionsPerOwner
+          || owner.memoryBytes + payloadBytes > maxMemoryBytesPerOwner),
+    );
+  }
+
   function evictOldestOf(ownerKey, timestamp) {
     let oldest = null;
     for (const session of sessions.values()) {
@@ -69,26 +83,47 @@ function createSessionStore({
         oldest = session;
       }
     }
-    if (oldest) transition(oldest, 'expired', timestamp);
+    transition(oldest, 'expired', timestamp);
+  }
+
+  // With evictLeastRecentlyUsed a full store expires the entry nobody has
+  // read for the longest time, whoever owns it. Only for entries their owner
+  // can restore.
+  function storeIsFull(payloadBytes) {
+    return preparedCount >= maxSessions || memoryBytes + payloadBytes > maxMemoryBytes;
+  }
+
+  function evictLeastRecent(timestamp) {
+    let least = null;
+    for (const session of sessions.values()) {
+      if (session.state === 'prepared' && (!least || session.usedAt < least.usedAt)) {
+        least = session;
+      }
+    }
+    transition(least, 'expired', timestamp);
   }
 
   return {
     create(payload, ownerKey) {
       const timestamp = now();
       this.cleanup(timestamp);
-      if (evictOldestPerOwner && (ownerCounts.get(ownerKey) || 0) >= maxSessionsPerOwner) {
+      const payloadBytes = bufferBytes(payload);
+      if (payloadBytes > maxMemoryBytesPerOwner || payloadBytes > maxMemoryBytes) {
+        throw new StorageLimitError('SESSION_MEMORY_LIMIT');
+      }
+      while (evictOldestPerOwner && ownerIsFull(ownerKey, payloadBytes)) {
         evictOldestOf(ownerKey, timestamp);
       }
-      const ownerCount = ownerCounts.get(ownerKey) || 0;
-      const payloadBytes = bufferBytes(payload);
-      const activeSessions = this.stats().prepared;
-      if (activeSessions >= maxSessions) {
+      while (evictLeastRecentlyUsed && storeIsFull(payloadBytes)) {
+        evictLeastRecent(timestamp);
+      }
+      if (preparedCount >= maxSessions) {
         throw new StorageLimitError('SESSION_COUNT_LIMIT');
       }
-      if (ownerCount >= maxSessionsPerOwner) {
+      if (ownerIsFull(ownerKey, payloadBytes)) {
         throw new StorageLimitError('SESSION_OWNER_LIMIT');
       }
-      if (payloadBytes > maxMemoryBytes || memoryBytes + payloadBytes > maxMemoryBytes) {
+      if (memoryBytes + payloadBytes > maxMemoryBytes) {
         throw new StorageLimitError('SESSION_MEMORY_LIMIT');
       }
 
@@ -97,21 +132,29 @@ function createSessionStore({
         id,
         state: 'prepared',
         createdAt: timestamp,
+        usedAt: timestamp,
         expiresAt: timestamp + ttlMs,
         ownerKey,
         memoryBytes: payloadBytes,
         payload,
       });
-      ownerCounts.set(ownerKey, ownerCount + 1);
+      const owner = owners.get(ownerKey) || { count: 0, memoryBytes: 0 };
+      owner.count += 1;
+      owner.memoryBytes += payloadBytes;
+      owners.set(ownerKey, owner);
       memoryBytes += payloadBytes;
+      preparedCount += 1;
       return id;
     },
 
     getPrepared(id) {
       const session = sessions.get(id);
       if (!session) return null;
-      expireIfNeeded(session, now());
-      return session.state === 'prepared' ? session.payload : null;
+      const timestamp = now();
+      expireIfNeeded(session, timestamp);
+      if (session.state !== 'prepared') return null;
+      session.usedAt = timestamp;
+      return session.payload;
     },
 
     complete(id) {
@@ -153,6 +196,7 @@ function createSessionStore({
         maxSessions,
         maxSessionsPerOwner,
         maxMemoryBytes,
+        maxMemoryBytesPerOwner,
       };
     },
   };
@@ -165,7 +209,15 @@ function tokenHash(token) {
 const RESULT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
-function createResultStore({ resultsDir, ttlMs, maxResults, maxDiskBytes, now = Date.now }) {
+function createResultStore({
+  resultsDir,
+  ttlMs,
+  maxResults,
+  maxResultsPerOwner = maxResults,
+  maxDiskBytes,
+  maxDiskBytesPerOwner = maxDiskBytes,
+  now = Date.now,
+}) {
   const results = new Map();
   const capabilities = new Map();
   const deletions = new Map();
@@ -304,15 +356,32 @@ function createResultStore({ resultsDir, ttlMs, maxResults, maxDiskBytes, now = 
     await Promise.all(expired.map((id) => deleteResult(id)));
   }
 
+  function assertStoreCapacity(bytes) {
+    if (results.size + pendingCount >= maxResults) {
+      throw new StorageLimitError('RESULT_COUNT_LIMIT');
+    }
+    if (diskBytes + pendingBytes + bytes > maxDiskBytes) {
+      throw new StorageLimitError('RESULT_DISK_LIMIT');
+    }
+  }
+
   return {
-    async save(buffer, downloadName = 'document-signed.pdf') {
+    // Asked before signing. save() does not repeat the owner's limits: the
+    // user has signed by then, and only as many sessions can be open as the
+    // session store allows. Results restored after a restart have no owner.
+    async assertCapacity(ownerKey, bytes) {
       await cleanup();
-      if (results.size + pendingCount >= maxResults) {
-        throw new StorageLimitError('RESULT_COUNT_LIMIT');
+      assertStoreCapacity(bytes);
+      const own = [...results.values()].filter((result) => result.ownerKey === ownerKey);
+      const ownBytes = own.reduce((total, result) => total + result.size, 0);
+      if (own.length >= maxResultsPerOwner || ownBytes + bytes > maxDiskBytesPerOwner) {
+        throw new StorageLimitError('RESULT_OWNER_LIMIT');
       }
-      if (buffer.length > maxDiskBytes || diskBytes + pendingBytes + buffer.length > maxDiskBytes) {
-        throw new StorageLimitError('RESULT_DISK_LIMIT');
-      }
+    },
+
+    async save(buffer, downloadName = 'document-signed.pdf', ownerKey = null) {
+      await cleanup();
+      assertStoreCapacity(buffer.length);
       pendingCount += 1;
       pendingBytes += buffer.length;
 
@@ -337,6 +406,7 @@ function createResultStore({ resultsDir, ttlMs, maxResults, maxDiskBytes, now = 
         previewTokenHash,
         downloadTokenHash,
         downloadName,
+        ownerKey,
       };
       const metadata = {
         schemaVersion: 1,
@@ -423,7 +493,9 @@ function createResultStore({ resultsDir, ttlMs, maxResults, maxDiskBytes, now = 
         pendingCount,
         pendingBytes,
         maxResults,
+        maxResultsPerOwner,
         maxDiskBytes,
+        maxDiskBytesPerOwner,
       };
     },
   };

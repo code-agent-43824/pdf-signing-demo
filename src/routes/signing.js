@@ -2,8 +2,8 @@ const crypto = require('node:crypto');
 const express = require('express');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
-const { describePdfDocument } = require('../signing/document-facts');
-const { createPreparedPdf, embedCmsSignature } = require('../signing/pades');
+const { createPreparedPdf, embedCmsSignature, signedContent } = require('../signing/pades');
+const { inspectPdf } = require('../signing/pdf-inspector');
 const {
   CmsVerificationError,
   inspectCertificate,
@@ -17,7 +17,6 @@ const {
   decodePdfBase64,
   validateCompleteBody,
   validateDocumentBody,
-  validatePdfBuffer,
   validatePrepareBody,
   validatePreviewBody,
   validateStampConfigForDocument,
@@ -228,14 +227,13 @@ function createSigningRouter({
       validateDocumentBody(req.body);
       const sourceBuffer = decodePdfBase64(req.body.pdfBase64);
       const stored = await operationQueue.run(
-        async () => {
-          const pdfInfo = await validatePdfBuffer(sourceBuffer);
-          metrics.observePdf(sourceBuffer.length, pdfInfo.pages);
-          const facts = describePdfDocument(pdfInfo.document);
+        async (signal) => {
+          const { pages, facts } = await inspectPdf(sourceBuffer, { signal });
+          metrics.observePdf(sourceBuffer.length, pages);
           const documentId = documents.create(
             {
               pdf: sourceBuffer,
-              pages: pdfInfo.pages,
+              pages,
               downloadName: createDownloadName(req.body.sourceName),
             },
             ownerKeyForRequest(req),
@@ -309,10 +307,13 @@ function createSigningRouter({
             signer = await signerForDocument(source, certificateDer, signal);
           } else {
             signer = await inspectSigner(certificateDer, signal);
-            const pdfInfo = await validatePdfBuffer(uploadedBuffer);
-            metrics.observePdf(uploadedBuffer.length, pdfInfo.pages);
-            source = { pdf: uploadedBuffer, pages: pdfInfo.pages, downloadName: null };
+            const { pages } = await inspectPdf(uploadedBuffer, { signal });
+            metrics.observePdf(uploadedBuffer.length, pages);
+            source = { pdf: uploadedBuffer, pages, downloadName: null };
           }
+          // A full storage must refuse before the user signs, not after.
+          const ownerKey = ownerKeyForRequest(req);
+          await results.assertCapacity(ownerKey, source.pdf.length);
           const requestedStampPosition = req.body.requestedStampPosition || null;
           const prepared = await createPreparedPdf({
             sourceBuffer: source.pdf,
@@ -326,29 +327,31 @@ function createSigningRouter({
             localTime: req.body.localTime || null,
             signal,
           });
+          const { contentToSign, ...sessionPdf } = prepared;
           const sessionId = sessions.create(
             {
-              ...prepared,
+              ...sessionPdf,
+              ownerKey,
               expectedCertificateSha256: signer.certificateSha256,
               downloadName:
                 req.body.sourceName || !source.downloadName
                   ? createDownloadName(req.body.sourceName)
                   : source.downloadName,
             },
-            ownerKeyForRequest(req),
+            ownerKey,
           );
-          return { prepared, sessionId };
+          return { prepared, contentToSign, sessionId };
         },
         {
           key: `prepare:${req.ip}`,
           signal: res.locals.requestSignal,
         },
       );
-      const { prepared, sessionId } = result;
+      const { prepared, contentToSign, sessionId } = result;
       res.json({
         ok: true,
         sessionId,
-        contentToSignBase64: prepared.contentToSign.toString('base64'),
+        contentToSignBase64: contentToSign.toString('base64'),
         byteRange: prepared.byteRange,
         placeholderLength: prepared.placeholderLength,
         note: 'PDF prepared for detached CMS signature (PAdES / ETSI.CAdES.detached).',
@@ -401,7 +404,7 @@ function createSigningRouter({
               }
               integrity = await verifyCmsSignature({
                 cmsDer: normalizedCms,
-                content: session.contentToSign,
+                content: signedContent(session),
                 expectedCertificateSha256: session.expectedCertificateSha256,
                 signal,
               });
@@ -432,7 +435,11 @@ function createSigningRouter({
               throw error;
             }
 
-            const storedResult = await results.save(signedPdf, session.downloadName);
+            const storedResult = await results.save(
+              signedPdf,
+              session.downloadName,
+              session.ownerKey,
+            );
             sessions.complete(sessionId);
             return {
               storedResult,

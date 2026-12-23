@@ -24,6 +24,7 @@ function stores() {
         pendingCount: 0,
         diskBytes: 2048,
         pendingBytes: 0,
+        maxResults: 4,
         maxDiskBytes: 8192,
       }),
     },
@@ -52,6 +53,7 @@ test('metrics expose only bounded aggregate labels and counters', () => {
     /pdf_signing_failures_total\{operation="unknown",code="INTERNAL_ERROR"\} 1/,
   );
   assert.match(rendered, /pdf_signing_rate_limited_total\{operation="complete"\} 1/);
+  assert.match(rendered, /pdf_signing_results\{state="limit"\} 4/);
   assert.match(rendered, /pdf_signing_pdf_bytes_total 1234/);
   assert.match(rendered, /pdf_signing_cleanup_failures_total 1/);
   assert.doesNotMatch(rendered, /attacker-value|bad\nlabel/);
@@ -67,6 +69,8 @@ test('production checks detect persistent pressure, counter bursts and recovery'
       'pdf_signing_result_disk_bytes{kind="used"} 10',
       'pdf_signing_result_disk_bytes{kind="pending"} 0',
       'pdf_signing_result_disk_bytes{kind="limit"} 100',
+      'pdf_signing_results{state="stored"} 80',
+      'pdf_signing_results{state="limit"} 100',
       'pdf_signing_failures_total{operation="prepare",code="INVALID_PDF"} 7',
       'pdf_signing_rate_limited_total{operation="prepare"} 6',
       'pdf_signing_cleanup_failures_total 1',
@@ -86,6 +90,7 @@ test('production checks detect persistent pressure, counter bursts and recovery'
     'local_readiness_failed',
     'worker_queue_full',
     'session_memory_high',
+    'result_storage_high',
   ]);
   assert.deepEqual(result.events, ['signing_failures:7', 'rate_limits:6', 'cleanup_failures:1']);
   const recovered = evaluate(
