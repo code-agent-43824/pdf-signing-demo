@@ -170,6 +170,22 @@ function createApplication({
         new HttpError(400, 'INVALID_JSON', 'Передан некорректный JSON.'),
       );
     }
+    // The other refusals of Express and its parsers: an unknown charset or
+    // encoding, a broken body, a malformed percent escape in the address.
+    if (error?.status === 415) {
+      return sendSafeError(
+        req,
+        res,
+        new HttpError(
+          415,
+          'UNSUPPORTED_MEDIA_TYPE',
+          'Кодировка или сжатие запроса не поддерживается.',
+        ),
+      );
+    }
+    if (error?.status === 400) {
+      return sendSafeError(req, res, new HttpError(400, 'INVALID_REQUEST', 'Некорректный запрос.'));
+    }
     return sendSafeError(req, res, error);
   });
 

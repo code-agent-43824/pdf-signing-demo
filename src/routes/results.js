@@ -50,7 +50,18 @@ function createResultsRouter({ results }) {
       (error) => {
         if (!error) return;
         if (!res.headersSent) {
-          sendSafeError(req, res, error, 'download');
+          // They describe the PDF, and the answer is a JSON error.
+          res.removeHeader('Content-Type');
+          res.removeHeader('Content-Disposition');
+          const refusal =
+            error.status === 416
+              ? new HttpError(
+                  416,
+                  'RANGE_NOT_SATISFIABLE',
+                  'Запрошенный фрагмент выходит за пределы файла.',
+                )
+              : error;
+          sendSafeError(req, res, refusal, 'download');
         } else {
           res.destroy(error);
         }

@@ -10,9 +10,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 from pyhanko import stamp
-from pyhanko.pdf_utils import layout, text
+from pyhanko.pdf_utils import generic, layout, text
 from pyhanko.pdf_utils.images import PdfImage
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+from pyhanko.pdf_utils.misc import PdfError
 from pyhanko.sign import fields
 from pyhanko.sign.fields import enumerate_sig_fields
 from pyhanko.sign.signers import cms_embedder, pdf_byterange
@@ -23,6 +24,7 @@ CONFIG_PATH = Path(
 )
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 STAMP_FONT_DIR = PROJECT_ROOT / 'public' / 'assets' / 'fonts' / 'stamp'
+MAX_PAGE_TREE_DEPTH = 64
 BACKGROUND_LAYOUT = layout.SimpleBoxLayoutRule(
     x_align=layout.AxisAlignment.ALIGN_MID,
     y_align=layout.AxisAlignment.ALIGN_MID,
@@ -497,14 +499,42 @@ def build_static_style(config, metadata):
     )
 
 
+class DocumentRefused(Exception):
+    """The document cannot be signed; the code reaches the Node caller."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
 def page_count(writer):
     return int(writer.root['/Pages']['/Count'])
 
 
+def lookup(dictionary, key, default=None):
+    """Return the value itself: .get() of pyHanko keeps an indirect reference."""
+    try:
+        return dictionary[key]
+    except KeyError:  # absent, or null, which means the same
+        return default
+
+
+def page_media_box(page):
+    """Return the page's /MediaBox, which it may inherit from the page tree."""
+    node = page
+    for _ in range(MAX_PAGE_TREE_DEPTH):
+        media = lookup(node, '/MediaBox')
+        if media is not None:
+            return media
+        node = lookup(node, '/Parent')
+        if node is None:
+            break
+    raise DocumentRefused('UNREADABLE_PDF')
+
+
 def page_dimensions(writer, page_ix):
     page_obj, _ = writer.find_page_for_modification(page_ix)
-    page = page_obj.get_object()
-    media = page['/MediaBox']
+    media = page_media_box(page_obj.get_object())
     width = float(media[2]) - float(media[0])
     height = float(media[3]) - float(media[1])
     return width, height
@@ -694,6 +724,25 @@ def build_placement_plan(config, writer, signature_index):
     }
 
 
+def ensure_page_contents(writer, page_ix):
+    """Give a blank page the /Contents that pyHanko expects to extend."""
+    page_ref, _ = writer.find_page_for_modification(page_ix)
+    page = page_ref.get_object()
+    if lookup(page, '/Contents') is None:
+        page['/Contents'] = writer.add_object(generic.ArrayObject())
+        writer.mark_update(page_ref)
+
+
+def free_field_name(writer, signature_index):
+    """Return a name no form field uses: pyHanko would sign an existing field."""
+    form = lookup(writer.root, '/AcroForm', {})
+    fields_array = lookup(form, '/Fields', [])
+    used = {str(lookup(field.get_object(), '/T')) for field in fields_array}
+    while f'Signature{signature_index}' in used:
+        signature_index += 1
+    return f'Signature{signature_index}'
+
+
 def apply_extra_stamps(writer, config, metadata, placement_plan):
     extra_pages = [
         page_ix
@@ -713,10 +762,11 @@ def apply_extra_stamps(writer, config, metadata, placement_plan):
 
     for page_ix in extra_pages:
         x, y = placement_plan['positions'][page_ix]
+        ensure_page_contents(writer, page_ix)
         static_stamp.apply(page_ix, int(round(x)), int(round(y)))
 
 
-def main():
+def prepare():
     if len(sys.argv) != 4:
         print('usage: prepare-pyhanko.py <input.pdf> <signer.json> <output.pdf>', file=sys.stderr)
         sys.exit(2)
@@ -735,7 +785,7 @@ def main():
         signature_index = existing_count + 1
         max_signatures = int(config.get('limits', {}).get('maxSignatures', 4))
         if existing_count >= max_signatures:
-            raise ValueError(f'Maximum supported signatures exceeded ({max_signatures}).')
+            raise DocumentRefused('SIGNATURE_LIMIT')
 
         placement_plan = build_placement_plan(config, writer, signature_index)
         # The stamps on the other pages change page content, which is not allowed
@@ -743,7 +793,7 @@ def main():
         if next(enumerate_sig_fields(writer, filled_status=True), None) is None:
             apply_extra_stamps(writer, config, metadata, placement_plan)
 
-        field_name = f'Signature{signature_index}'
+        field_name = free_field_name(writer, signature_index)
         x, y = placement_plan['positions'][placement_plan['widget_page_ix']]
         box = (
             int(round(x)),
@@ -805,6 +855,20 @@ def main():
                 }
             )
         )
+
+
+def main():
+    try:
+        prepare()
+    except DocumentRefused as error:
+        code = error.code
+    except PdfError:
+        code = 'UNREADABLE_PDF'
+    else:
+        return
+    # Any other exception is a defect of this worker, not of the document.
+    print(json.dumps({'ok': False, 'code': code}), file=sys.stderr)
+    sys.exit(1)
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { after, before, test } = require('node:test');
+const { PDFDocument, PDFName, PDFString } = require('pdf-lib');
 
 const { createPreparedPdf, embedCmsSignature } = require('../src/signing/pades');
 const {
@@ -233,10 +234,11 @@ test('structural corpus variants can be prepared without rewriting their prefix'
   }
 });
 
-async function signFourTimes(sourcePath, label) {
-  let currentPdf = fs.readFileSync(sourcePath);
+async function signRepeatedly(source, label, count = 4) {
+  let currentPdf = source;
+  let fieldNames;
 
-  for (let signatureIndex = 1; signatureIndex <= 4; signatureIndex += 1) {
+  for (let signatureIndex = 1; signatureIndex <= count; signatureIndex += 1) {
     const previousPdf = currentPdf;
     const prepared = await createPreparedPdf({
       sourceBuffer: previousPdf,
@@ -282,6 +284,7 @@ async function signFourTimes(sourcePath, label) {
     const pyhankoResult = validatePdfWithPyHanko(signedPdfPath);
     assert.equal(pyhankoResult.ok, true);
     assert.equal(pyhankoResult.signatures.length, signatureIndex);
+    fieldNames = pyhankoResult.signatures.map((status) => status.fieldName);
     for (const status of pyhankoResult.signatures) {
       assert.equal(status.hasPdfSigningTime, true);
       assert.equal(status.intact, true);
@@ -290,17 +293,89 @@ async function signFourTimes(sourcePath, label) {
       assert.equal(status.bottomLine, true);
     }
   }
+  return fieldNames;
 }
 
 test('one through four incremental signatures preserve and validate every signature', async () => {
-  await signFourTimes(SIMPLE_PDF, 'signed');
+  await signRepeatedly(fs.readFileSync(SIMPLE_PDF), 'signed');
 });
 
 // The default config stamps every page. After the first signature that would
 // change signed page content: the digests stay right, but a validator that
 // checks later changes rejects the earlier signatures.
 test('repeated signatures of a multipage PDF keep the earlier ones valid', async () => {
-  await signFourTimes(path.join(FIXTURE_ROOT, 'pdf', 'multipage.pdf'), 'multipage');
+  await signRepeatedly(
+    fs.readFileSync(path.join(FIXTURE_ROOT, 'pdf', 'multipage.pdf')),
+    'multipage',
+  );
+});
+
+async function buildPdf(edit) {
+  const document = await PDFDocument.create();
+  document.addPage([595, 842]);
+  document.addPage([595, 842]);
+  edit(document, document.getPages());
+  return Buffer.from(await document.save());
+}
+
+function addField(document, page, field) {
+  const ref = document.context.register(
+    document.context.obj({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      Rect: [200, 200, 300, 220],
+      P: page.ref,
+      ...field,
+    }),
+  );
+  page.node.set(PDFName.of('Annots'), document.context.obj([ref]));
+  const form = document.context.obj({ Fields: [ref] });
+  document.catalog.set(PDFName.of('AcroForm'), document.context.register(form));
+}
+
+test('page attributes left to the page tree and blank pages do not stop signing', async () => {
+  const mediaBox = PDFName.of('MediaBox');
+  const inherited = await buildPdf((document, pages) => {
+    document.catalog.Pages().set(mediaBox, document.context.obj([0, 0, 595, 842]));
+    for (const page of pages) page.node.delete(mediaBox);
+  });
+  const contents = PDFName.of('Contents');
+  const blank = await buildPdf((document, [first, second]) => {
+    document.addPage([595, 842]);
+    first.node.delete(contents);
+    second.node.set(contents, document.context.obj(null));
+  });
+  await signRepeatedly(inherited, 'inherited', 2);
+  await signRepeatedly(blank, 'blank', 2);
+});
+
+test('a signature gets its own field whatever names the form already uses', async () => {
+  const text = await buildPdf((document, [page]) =>
+    addField(document, page, { FT: 'Tx', T: PDFString.of('Signature1') }),
+  );
+  assert.deepEqual(await signRepeatedly(text, 'text-field', 2), ['Signature2', 'Signature3']);
+
+  const empty = await buildPdf((document, [page]) =>
+    addField(document, page, { FT: 'Sig', T: PDFString.of('Signature2') }),
+  );
+  assert.deepEqual(await signRepeatedly(empty, 'empty-field', 1), ['Signature3']);
+});
+
+test('the preparation refuses a document it cannot sign with a public code', async () => {
+  const signer = { subjectName: 'CN=PDF Signing Golden Test Signer' };
+  const refusedWith = (code) => ({ name: 'HttpError', status: 400, code });
+  await assert.rejects(
+    createPreparedPdf({
+      sourceBuffer: Buffer.concat([fs.readFileSync(SIMPLE_PDF), Buffer.alloc(2048, 'x')]),
+      signer,
+    }),
+    refusedWith('UNREADABLE_PDF'),
+  );
+  const signed = path.join(tempDir, 'signed-4.pdf');
+  await assert.rejects(
+    createPreparedPdf({ sourcePath: signed, signer }),
+    refusedWith('SIGNATURE_LIMIT'),
+  );
 });
 
 test('malformed PDF is rejected by the preparation pipeline', async () => {
@@ -319,7 +394,7 @@ test('malformed PDF is rejected by the preparation pipeline', async () => {
     },
   );
   assert.notEqual(preparation.status, 0);
-  assert.match(preparation.stderr, /PdfReadError|malformed PDF/i);
+  assert.deepEqual(JSON.parse(preparation.stderr), { ok: false, code: 'UNREADABLE_PDF' });
   assert.equal(fs.existsSync(outputPath), false);
 });
 

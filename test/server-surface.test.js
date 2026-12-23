@@ -794,6 +794,11 @@ test('complete verifies CMS integrity, certificate binding and retry semantics',
   assert.equal(repeatedPreview.status, 200);
   await repeatedPreview.arrayBuffer();
 
+  const beyondEnd = await fetch(new URL(completed.signedPdfUrl, baseUrl), {
+    headers: { range: 'bytes=99999999-' },
+  });
+  assert.match(beyondEnd.headers.get('content-type'), /^application\/json/);
+  await assertSafeError(beyondEnd, 416, 'RANGE_NOT_SATISFIABLE', 'download');
   const downloadHead = await fetch(new URL(completed.downloadUrl, baseUrl), { method: 'HEAD' });
   assert.equal(downloadHead.status, 405);
   const downloadResponse = await fetch(new URL(completed.downloadUrl, baseUrl), {
@@ -1023,6 +1028,40 @@ test('complete has a strict schema and safe session errors', async () => {
     'SESSION_NOT_FOUND',
     'complete',
   );
+});
+
+test('unsupported and malformed requests are the client errors, not server failures', async () => {
+  const send = (headers, body = '{}') =>
+    fetch(new URL('api/sign/prepare', baseUrl), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body,
+    });
+  await assertSafeError(
+    await send({ 'content-type': 'application/json; charset=koi8-r' }),
+    415,
+    'UNSUPPORTED_MEDIA_TYPE',
+  );
+  await assertSafeError(
+    await send({ 'content-encoding': 'compress' }),
+    415,
+    'UNSUPPORTED_MEDIA_TYPE',
+  );
+  await assertSafeError(await send({ 'content-encoding': 'gzip' }), 400, 'INVALID_REQUEST');
+  await assertSafeError(await fetch(new URL('api/results/%ff', baseUrl)), 400, 'INVALID_REQUEST');
+
+  const { config } = await (await fetch(new URL('api/stamp-config', baseUrl))).json();
+  config.signatureObject.bytesReserved = 16001;
+  const pdfBase64 = fs
+    .readFileSync(path.join(PROJECT_ROOT, 'test', 'fixtures', 'pdf', 'simple.pdf'))
+    .toString('base64');
+  for (const extra of [{ stampConfig: config }, { localTime: '0000-01-01T00:00:00+03:00' }]) {
+    await assertSafeError(
+      await postJson('api/sign/prepare', { pdfBase64, signer: validSigner(), ...extra }),
+      400,
+      'INVALID_REQUEST',
+    );
+  }
 });
 
 test('malformed and oversized JSON receive fixed safe errors', async () => {

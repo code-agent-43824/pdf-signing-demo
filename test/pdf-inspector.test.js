@@ -53,6 +53,20 @@ test('the inspector worker reports pages and facts and keeps the validation erro
     status: 400,
     code: 'INVALID_PDF',
   });
+  for (const broken of [
+    readFixture('invalid', 'malformed.pdf'),
+    // The page has no size, neither its own nor from the page tree.
+    Buffer.from(
+      readFixture('pdf', 'simple.pdf').toString('latin1').replaceAll('/MediaBox', '/MediaBux'),
+      'latin1',
+    ),
+  ]) {
+    await assert.rejects(inspectPdf(broken), {
+      name: 'HttpError',
+      status: 400,
+      code: 'INVALID_PDF',
+    });
+  }
   assert.equal((await inspectPdf(manyObjects(100))).pages, 1);
 });
 

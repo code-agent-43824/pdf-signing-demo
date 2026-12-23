@@ -165,7 +165,8 @@ const stampConfigSchema = {
         reason: boundedString(1024),
         contactInfo: boundedString(1024),
         location: boundedString(1024),
-        bytesReserved: boundedInteger(4096, 262144),
+        // Reserved as hexadecimal digits, two for a byte.
+        bytesReserved: { ...boundedInteger(4096, 262144), multipleOf: 2 },
         subfilter: {
           type: 'string',
           enum: ['PADES', 'adbe.pkcs7.detached'],
@@ -588,7 +589,8 @@ function assertLocalTime(value) {
     LOCAL_TIME_PATTERN.exec(value);
   const daysInMonth = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
   const valid =
-    Number(month) >= 1
+    Number(year) >= 1
+    && Number(month) >= 1
     && Number(month) <= 12
     && Number(day) >= 1
     && Number(day) <= daysInMonth
@@ -661,6 +663,12 @@ function decodeCertificateBase64(value) {
   return decodeStrictBase64(value, MAX_CERTIFICATE_BYTES, 'signer.certificateBase64');
 }
 
+function invalidPdf(error) {
+  return new HttpError(400, 'INVALID_PDF', 'Передан некорректный PDF-документ.', {
+    parserError: error.message,
+  });
+}
+
 async function validatePdfBuffer(pdf) {
   if (pdf.length > MAX_PDF_BYTES) {
     throw new HttpError(413, 'PDF_TOO_LARGE', 'Размер PDF превышает допустимый лимит.', {
@@ -690,12 +698,18 @@ async function validatePdfBuffer(pdf) {
         'PDF защищён паролем или ограничениями. Подписание защищённых PDF пока не поддерживается.',
       );
     }
-    throw new HttpError(400, 'INVALID_PDF', 'Передан некорректный PDF-документ.', {
-      parserError: error.message,
-    });
+    throw invalidPdf(error);
   }
 
-  const pages = document.getPages();
+  // pdf-lib reads the page tree and the page sizes only when asked.
+  let pages;
+  let sizes;
+  try {
+    pages = document.getPages();
+    sizes = pages.map((page) => page.getSize());
+  } catch (error) {
+    throw invalidPdf(error);
+  }
   if (pages.length < 1 || pages.length > MAX_PDF_PAGES) {
     throw new HttpError(400, 'PDF_PAGE_LIMIT', 'PDF-документ превышает допустимое число страниц.', {
       pages: pages.length,
@@ -703,9 +717,7 @@ async function validatePdfBuffer(pdf) {
     });
   }
 
-  pages.forEach((page, index) => {
-    const width = page.getWidth();
-    const height = page.getHeight();
+  sizes.forEach(({ width, height }, index) => {
     if (
       !Number.isFinite(width)
       || !Number.isFinite(height)

@@ -1,7 +1,8 @@
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { runIsolatedProcess } = require('../runtime/process-runner');
+const { HttpError } = require('../http/validation');
+const { WorkerProcessError, runIsolatedProcess } = require('../runtime/process-runner');
 
 const PREPARE_PYHANKO_SCRIPT_PATH = path.join(
   __dirname,
@@ -11,6 +12,13 @@ const PREPARE_PYHANKO_SCRIPT_PATH = path.join(
   'prepare-pyhanko.py',
 );
 const DEFAULT_SIGNATURE_LENGTH = 16000;
+// The codes with which the worker refuses a document.
+const REFUSALS = {
+  SIGNATURE_LIMIT:
+    'В документе слишком много полей подписи: ещё одну подпись сервис добавить не может.',
+  UNREADABLE_PDF:
+    'Структура PDF повреждена или не поддерживается. Сохраните документ заново в другой программе и выберите его снова.',
+};
 
 function findLastByteRange(pdf) {
   const matches = [
@@ -21,6 +29,17 @@ function findLastByteRange(pdf) {
   }
   const last = matches[matches.length - 1];
   return last.slice(1).map((value) => Number(value));
+}
+
+function documentRefusal(error) {
+  if (!(error instanceof WorkerProcessError) || error.code !== 'WORKER_EXIT_FAILED') return null;
+  let code;
+  try {
+    code = JSON.parse(error.stderr).code;
+  } catch {
+    return null;
+  }
+  return Object.hasOwn(REFUSALS, code) ? new HttpError(400, code, REFUSALS[code]) : null;
 }
 
 function signedContent({ preparedPdf, byteRange }) {
@@ -84,6 +103,8 @@ async function createPreparedPdfWithPyhanko({
       placeholderLength,
       placeholderPos: byteRange[1],
     };
+  } catch (error) {
+    throw documentRefusal(error) || error;
   } finally {
     await fsp.rm(tempDir, { recursive: true, force: true });
   }
