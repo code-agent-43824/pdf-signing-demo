@@ -51,7 +51,7 @@ function answerCspDialogs() {
       return;
     }
     const dump = (await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null')).toString();
-    const nodes = [...dump.matchAll(/<node [^>]*>/g)].map(([node]) => ({
+    const nodes = [...dump.matchAll(/<node (?:"[^"]*"|[^">])*>/g)].map(([node]) => ({
       text: node.match(/ text="([^"]*)"/)[1],
       type: node
         .match(/ class="([^"]*)"/)[1]
