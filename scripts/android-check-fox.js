@@ -11,6 +11,7 @@ const PACKAGE = 'org.mozilla.firefox_cp';
 async function webdriver(method, path, body) {
   const response = await fetch(`http://127.0.0.1:4444${path}`, {
     method,
+    headers: { 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const { value } = await response.json();
