@@ -38,6 +38,7 @@ echo "booted in $(( SECONDS - started )) s"
 "${adb}" shell 'settings put global window_animation_scale 0
 settings put global transition_animation_scale 0
 settings put global animator_duration_scale 0
+settings put global hide_error_dialogs 1
 svc power stayon true
 input keyevent KEYCODE_MENU'
 # Skips the first-run screens; Chrome reads this file only as the debug app.
@@ -119,6 +120,10 @@ echo "APK sha256 $(sha256sum "${work_dir}/fox.apk" | cut -d' ' -f1)"
 "${adb}" wait-for-device
 "${adb}" install -g "${work_dir}/fox.apk"
 
+# Leaves the memory to one browser. The system's own "isn't responding" dialogs
+# are hidden above: on a slow runner they cover the CSP windows.
+"${adb}" shell am force-stop com.android.chrome
+
 # As a user opens it: first-run screens and CSP dialogs show here.
 "${adb}" shell monkey -p org.mozilla.firefox_cp -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 40
@@ -132,4 +137,8 @@ sleep 2
 status=0
 node "$(dirname -- "${BASH_SOURCE[0]}")/android-check-fox.js" "${site}" "${output_dir}" || status=$?
 "${adb}" exec-out screencap -p >"${output_dir}/fox-screen.png"
+# Tells a page lost to the emulator from one the site itself reloaded.
+if (( status != 0 )); then
+  "${adb}" logcat -d -b events -s am_anr am_kill am_low_memory am_proc_died | tail -40 | cut -c1-200 >&2 || true
+fi
 exit "${status}"
