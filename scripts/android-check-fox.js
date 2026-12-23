@@ -51,18 +51,15 @@ function answerCspDialogs() {
       return;
     }
     const dump = (await adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null')).toString();
+    const attribute = (node, name) => node.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? '';
     const nodes = [...dump.matchAll(/<node (?:"[^"]*"|[^">])*>/g)].map(([node]) => ({
-      text: node.match(/ text="([^"]*)"/)[1],
-      type: node
-        .match(/ class="([^"]*)"/)[1]
-        .split('.')
-        .pop(),
-      enabled: node.includes('enabled="true"'),
-      bounds: node
-        .match(/ bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-        .slice(1)
-        .map(Number),
+      text: attribute(node, 'text'),
+      type: attribute(node, 'class').split('.').pop(),
+      enabled: attribute(node, 'enabled') === 'true',
+      bounds: (attribute(node, 'bounds').match(/-?\d+/g) ?? []).map(Number),
     }));
+    if (nodes.some(({ type, bounds }) => !type || bounds.length !== 4))
+      console.log('unusual window:', dump.slice(0, 3000));
     const texts = nodes.filter(({ text }) => text).map(({ type, text }) => `${type}: ${text}`);
     if (texts.join() !== shown) {
       shown = texts.join();
