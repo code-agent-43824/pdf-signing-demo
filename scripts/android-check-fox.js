@@ -87,13 +87,10 @@ function answerCspDialogs() {
       await adb('shell', tap(button(/^(cancel|отмена)$/i)));
       return;
     }
-    // An empty field reports its hint.
-    if (fields.length && /[a-zа-я]/i.test(fields[0].text)) {
-      const next = `; input keyevent KEYCODE_TAB; input text ${PASSWORD}`;
-      await adb(
-        'shell',
-        `${tap(fields[0])}; input text ${PASSWORD}${fields.length > 1 ? next : ''}`,
-      );
+    // An empty field reports its hint. One field a step: the keyboard moves them.
+    const empty = fields.find(({ text }) => /[a-zа-я]/i.test(text));
+    if (empty) {
+      await adb('shell', `${tap(empty)}; input text ${PASSWORD}`);
       return;
     }
     const agree = button(/^(ok|ок|yes|да|allow|разрешить|next|далее)$/i);
@@ -358,7 +355,7 @@ async function main() {
   const session = `/session/${sessionId}`;
   const run = (script, ...args) => webdriver('POST', `${session}/execute/sync`, { script, args });
   try {
-    await webdriver('POST', `${session}/timeouts`, { script: 240_000 });
+    await webdriver('POST', `${session}/timeouts`, { script: 120_000 });
     console.log(`engine: ${capabilities.browserName} ${capabilities.browserVersion}`);
     // The built-in extension may attach only after the first page.
     for (let load = 1; load <= 3; load += 1) {
