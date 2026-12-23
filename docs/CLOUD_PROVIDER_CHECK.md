@@ -121,6 +121,15 @@
 3. Добавить origin локального сервера в доверенные сайты плагина, иначе
    плагин спрашивает подтверждение доступа. Способ записать в отчёт.
 
+Практика прогона 23.12: в архиве CSP `linux-amd64` лежат rpm, плагин
+(`cprocsp-pki-cades-64`, `cprocsp-pki-plugin-64`) — там же. На Ubuntu нужен
+пакет `alien`: `./install.sh kc1 cprocsp-rdr-gui-gtk`, затем `alien -kci` на
+оба пакета плагина. Встроенной демо-лицензии хватает. Доверенный сайт:
+`cpconfig -ini '\config\cades\trustedsites' -add multistring TrustedSites
+'http://localhost:<порт>'`. Манифест native host для Chromium — копией в
+`<user-data-dir>/NativeMessagingHosts/`. Ключи без монитора — `cryptcp
+-creatrqst` под псевдотерминалом с потоком нажатий (`docs/JOURNAL.md`, 23.12).
+
 ### Сертификат от тестового УЦ
 
 Тестовый УЦ `https://testgost2012.cryptopro.ru/certsrv/` устроен как
