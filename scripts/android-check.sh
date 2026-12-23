@@ -129,6 +129,6 @@ geckodriver --port 4444 >"${work_dir}/geckodriver.log" 2>&1 &
 geckodriver_pid=$!
 sleep 2
 status=0
-node "$(dirname -- "${BASH_SOURCE[0]}")/android-check-fox.js" "${site}" "${output_dir}/fox-site.png" || status=$?
+node "$(dirname -- "${BASH_SOURCE[0]}")/android-check-fox.js" "${site}" "${output_dir}" || status=$?
 "${adb}" exec-out screencap -p >"${output_dir}/fox-screen.png"
 exit "${status}"
